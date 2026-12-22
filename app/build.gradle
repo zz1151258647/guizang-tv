@@ -11,6 +11,17 @@ android {
         versionName '0.4.0-dev'
     }
     signingConfigs {
+        debug {
+            def debugStore = System.getenv('GUIZANG_KEYSTORE_PATH')
+            def debugPass = System.getenv('GUIZANG_KEYSTORE_PASSWORD')
+            if (debugStore && debugPass && file(debugStore).exists()) {
+                storeFile file(debugStore)
+                storeType 'PKCS12'
+                storePassword debugPass
+                keyAlias 'androiddebugkey'
+                keyPassword debugPass
+            }
+        }
         release {
             if (System.getenv('GUIZANG_KEYSTORE')) {
                 storeFile file(System.getenv('GUIZANG_KEYSTORE'))

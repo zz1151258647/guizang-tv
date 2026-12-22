@@ -6,4 +6,6 @@
         <item name="android:fontFamily">sans-serif</item>
     </style>
     <string name="app_name">归藏电视</string>
+    <string name="home_guard_label">归藏电视主页键守护</string>
+    <string name="home_guard_description">仅在开启守护后监听小米桌面主界面切换，用于按主页键返回归藏电视；不读取屏幕内容，不联网，不禁用原厂桌面。</string>
 </resources>

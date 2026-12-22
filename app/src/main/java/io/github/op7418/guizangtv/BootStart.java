@@ -18,12 +18,13 @@ public final class BootStart {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
     static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
+    static void setEnabled(Context c, boolean value) { prefs(c).edit().putBoolean("enabled", value).apply(); }
     private static int bootCount(Context c) {
         return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
     }
     static void enter(Activity a) {
         int boot = bootCount(a);
-        String reason = BootStartPolicy.skipReason(XiaomiControls.enabled(), enabled(a), boot, prefs(a).getInt("attempted", -1),
+        String reason = BootStartPolicy.skipReason(XiaomiControls.bootStartSupported(), enabled(a), boot, prefs(a).getInt("attempted", -1),
                 SystemClock.elapsedRealtime());
         if (reason != null) { Log.i("GuiZangBoot", reason); return; }
         if (!prefs(a).edit().putInt("attempted", boot).putString("status", "系统已调用启动入口，等待界面确认").commit()) return;
@@ -54,14 +55,25 @@ public final class BootStart {
     }
     static void settings(Activity a, Runnable systemSettings) {
         new AlertDialog.Builder(a).setTitle("设置")
-                .setItems(new String[]{"电视系统设置", "开机自动进入：" + (enabled(a) ? "已开启" : "已关闭")},
-                        (d, i) -> { if (i == 0) systemSettings.run(); else show(a); })
+                .setItems(new String[]{
+                        "电视系统设置",
+                        "开机自动进入：" + (enabled(a) ? "已开启" : "已关闭"),
+                        "主页键守护：" + (HomeGuardService.isGuardEnabled(a) ? "已开启" : "已关闭")
+                }, (d, i) -> {
+                    if (i == 0) systemSettings.run();
+                    else if (i == 1) show(a);
+                    else {
+                        boolean next = !HomeGuardService.isGuardEnabled(a);
+                        HomeGuardService.setGuardEnabled(a, next);
+                        Toast.makeText(a, next ? "已开启主页键守护（需同时启用系统无障碍服务）" : "已关闭主页键守护", Toast.LENGTH_LONG).show();
+                    }
+                })
                 .setNegativeButton("返回", null).show();
     }
     static void show(Activity a) {
-        if (!XiaomiControls.enabled()) {
+        if (!XiaomiControls.bootStartSupported()) {
             new AlertDialog.Builder(a).setTitle("开机自动进入（实验）")
-                    .setMessage("目前仅适配 MiTV-MTSU0。其他机型请先使用普通应用入口。")
+                    .setMessage("目前仅适配 MiTV-MTSU0 / MiTV-MFFU0。其他机型请先使用普通应用入口。")
                     .setNegativeButton("返回", null).show();
             return;
         }
@@ -69,6 +81,7 @@ public final class BootStart {
         new AlertDialog.Builder(a).setTitle("开机自动进入（实验）")
                 .setMessage("仅在完整开机后尝试一次，不接管 Home 键，同次开机的后续调用直接跳过。\n\n"
                         + "由已适配的小米系统调用启动入口；不需要悬浮窗权限。\n\n"
+                        + "注意：MiTV-MFFU0 默认 boot_auto_play=1 可能优先于 start_3rd_app，完整重启后需实机核验。\n\n"
                         + "系统入口：" + (configured(a) ? "已配置" : "尚未配置，需电脑设置") + "\n上次状态：" + state)
                 .setPositiveButton(enabled(a) ? "关闭自动进入" : "开启自动进入", (d, which) -> {
                     boolean value = !enabled(a);

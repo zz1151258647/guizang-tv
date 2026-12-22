@@ -8,15 +8,30 @@ import java.util.*;
 
 /** Stable app/source identities; removing an entry never uninstalls an app. */
 final class HomeItems {
-    static final String[] DEFAULTS = {"hdmi:2", "hdmi:1", "com.xiaodianshi.tv.yst",
-            "com.xiaomi.mitv.smartshare", "com.mitv.gallery", "com.mitv.tvhome"};
+    static final String[] DEFAULTS = {
+            "hdmi:2",
+            "com.visionmpv.tv",
+            "dev.frost819.newbv",
+            "com.github.mytv.dv",
+            "com.gitv.dvb.live",
+            "com.mitv.tvhome",
+            "com.github.metacubex.clash.meta"
+    };
+    static final String[] DEFAULT_LABELS = {
+            "PlayStation 5",
+            "视界",
+            "B站",
+            "抖音",
+            "宽带电视",
+            "小米桌面",
+            "Clash"
+    };
     final Context context;
     final LinkedHashMap<String,String> names = new LinkedHashMap<>();
     final List<String> order = new ArrayList<>();
     HomeItems(Context c) {
         context = c;
-        String[] labels = {"PlayStation 5", "Apple TV", "哔哩哔哩", "小米投屏", "相册", "小米原桌面"};
-        for (int i=0;i<DEFAULTS.length;i++) names.put(DEFAULTS[i], labels[i]);
+        for (int i=0;i<DEFAULTS.length;i++) names.put(DEFAULTS[i], DEFAULT_LABELS[i]);
         discover();
         try {
             JSONArray data = new JSONArray(c.getSharedPreferences("home-items",0).getString("order","[]"));
