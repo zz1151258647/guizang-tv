@@ -40,7 +40,8 @@ jobs:
           fi
       - run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Verify debug APK signature
-        run: "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
       - run: |
           python3 -m venv .venv
           .venv/bin/pip install 'Pillow>=11,<13'
