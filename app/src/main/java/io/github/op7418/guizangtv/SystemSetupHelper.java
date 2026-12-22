@@ -132,15 +132,15 @@ final class SystemSetupHelper {
         }
 
         if (guardOk && bootOk) {
-            return "已一键开启主页键守护与开机自动进入";
+            return "主页键守护与开机配置已就绪";
         }
         if (guardOk) {
-            return "主页键守护已开启；开机配置需授权 WRITE_SETTINGS";
+            return "主页键守护已就绪";
         }
         if (bootOk) {
-            return "开机已配置；主页键守护需先通过 ADB 授予 WRITE_SECURE_SETTINGS";
+            return "开机配置已就绪；主页键守护需先授予无障碍写入权限";
         }
-        return "请先通过 ADB 授予 WRITE_SECURE_SETTINGS / WRITE_SETTINGS 权限";
+        return "请先通过 ADB 授予 WRITE_SECURE_SETTINGS 权限";
     }
 
     static String summaryStatus(Context context) {

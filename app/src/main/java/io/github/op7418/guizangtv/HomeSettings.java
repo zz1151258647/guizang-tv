@@ -148,11 +148,13 @@ final class HomeSettings {
                 note("当前支持文字对话；语音输入取决于系统输入法。尚未接入日程、米家或电脑控制。");
                 note("关闭后隐藏入口并停止电视端连接，保留配对。已发送的回答可能继续在电脑完成；完全停用请在电脑停止连接服务。");break;
             case "tv":
-                entry("一键开启 / 恢复推荐配置",SystemSetupHelper.summaryStatus(a),()->{a.message(SystemSetupHelper.applyRecommendedSetup(a));render();});
                 boolean autoHeal=SystemSetupHelper.isAutoHealEnabled(a);
-                boolean hasAnyPerm=SystemSetupHelper.hasWriteSecureSettings(a)||SystemSetupHelper.hasWriteSettings(a);
-                entry("自动检测并修复",autoHeal?(hasAnyPerm?"已开启 · 打开归藏时自动恢复守护与启动配置":"已开启 · 未获系统权限时需先授权"):"已关闭 · 仅手动点一键恢复时生效",()->{
-                    if(SystemSetupHelper.setAutoHealEnabled(a,!autoHeal)){render();}else failed();
+                entry("自动检测并修复",autoHeal?(SystemSetupHelper.hasWriteSecureSettings(a)?"已开启 · 自动保持主页键守护与启动配置":"已开启 · 需先授予无障碍写入权限"):"已关闭 · 不会自动改写系统设置",()->{
+                    boolean next=!autoHeal;
+                    if(SystemSetupHelper.setAutoHealEnabled(a,next)){
+                        a.message(next?SystemSetupHelper.applyRecommendedSetup(a):"已关闭自动检测并修复");
+                        render();
+                    }else failed();
                 });
                 entry("开机自动进入",BootStart.enabled(a)?"已开启":"已关闭",()->BootStart.show(a));
                 entry("主页键守护",(HomeGuardService.isGuardEnabled(a)?"已开启":"已关闭")+" · "+(HomeGuardService.isServiceEnabled(a)?"无障碍已启用":"无障碍未启用"),()->go("guard"));
