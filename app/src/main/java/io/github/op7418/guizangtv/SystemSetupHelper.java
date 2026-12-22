@@ -87,7 +87,7 @@ final class SystemSetupHelper {
             boolean okEnabled = Settings.Secure.putInt(
                     context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
             return okServices && okEnabled;
-        } catch (SecurityException | RuntimeException error) {
+        } catch (RuntimeException error) {
             return false;
         }
     }
@@ -100,7 +100,7 @@ final class SystemSetupHelper {
             boolean okAuto = Settings.System.putInt(
                     context.getContentResolver(), "boot_auto_play", 0);
             return okApp && okAuto;
-        } catch (SecurityException | RuntimeException error) {
+        } catch (RuntimeException error) {
             return false;
         }
     }
@@ -154,7 +154,7 @@ final class SystemSetupHelper {
                 try {
                     Settings.System.putString(
                             context.getContentResolver(), "start_3rd_app", context.getPackageName());
-                } catch (SecurityException | RuntimeException ignored) {
+                } catch (RuntimeException ignored) {
                 }
             }
         }
