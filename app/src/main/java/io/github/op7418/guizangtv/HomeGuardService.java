@@ -95,9 +95,9 @@ public final class HomeGuardService extends AccessibilityService {
                 }
                 return decision == HomeGuardPolicy.ACTION_CONSUME;
             }
-            if (action == KeyEvent.ACTION_UP || action == KeyEvent.ACTION_CANCEL) {
+            if (action == KeyEvent.ACTION_UP) {
                 mainHandler.removeCallbacks(homeLongPressRunnable);
-                int decision = homeKeyTracker.onUpOrCancel(guardEnabled, action == KeyEvent.ACTION_CANCEL);
+                int decision = homeKeyTracker.onUpOrCancel(guardEnabled, event.isCanceled());
                 if (decision == HomeGuardPolicy.ACTION_REDIRECT_HOME) {
                     clearStockHomeAllowance(this);
                     launchHome();
@@ -131,10 +131,6 @@ public final class HomeGuardService extends AccessibilityService {
                 return true;
             }
             if (action == KeyEvent.ACTION_UP && consumedBackKeyDown == keyCode) {
-                consumedBackKeyDown = KeyEvent.KEYCODE_UNKNOWN;
-                return true;
-            }
-            if (action == KeyEvent.ACTION_CANCEL && consumedBackKeyDown == keyCode) {
                 consumedBackKeyDown = KeyEvent.KEYCODE_UNKNOWN;
                 return true;
             }
