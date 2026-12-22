@@ -20,10 +20,24 @@ public final class HomeGuardService extends AccessibilityService {
     private static final String KEY_LAST_STOCK_HOME_CLICK = "last_stock_home_click";
 
     private long lastRedirectMs = -1L;
+    private String lastPkg;
+    private String lastClass;
+    private int consumedKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        lastRedirectMs = -1L;
+        consumedKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if (HomeGuardPolicy.isTrackableActivityClass(event.getPackageName(), event.getClassName())) {
+            lastPkg = event.getPackageName().toString();
+            lastClass = event.getClassName().toString();
+        }
         long now = SystemClock.elapsedRealtime();
         if (!HomeGuardPolicy.shouldRedirect(
                 isGuardEnabled(this),
@@ -40,17 +54,34 @@ public final class HomeGuardService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        if (event == null || !HomeGuardPolicy.shouldHandleHomeKey(isGuardEnabled(this), event.getKeyCode())) {
-            return false;
-        }
+        if (event == null) return false;
+        int keyCode = event.getKeyCode();
         int action = event.getAction();
-        if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+        if (action == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() > 0) {
+                return consumedKeyDown == keyCode;
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (!HomeGuardPolicy.shouldRedirectOnKey(
+                    isGuardEnabled(this),
+                    isStockHomeAllowed(this),
+                    keyCode,
+                    lastPkg,
+                    lastClass,
+                    now,
+                    lastRedirectMs)) {
+                return false;
+            }
+            consumedKeyDown = keyCode;
             clearStockHomeAllowance(this);
-            launchHome(SystemClock.elapsedRealtime());
-        } else if (action == KeyEvent.ACTION_UP) {
-            clearStockHomeAllowance(this);
+            launchHome(now);
+            return true;
         }
-        return true;
+        if (action == KeyEvent.ACTION_UP && consumedKeyDown == keyCode) {
+            consumedKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        return false;
     }
 
     private void launchHome(long now) {

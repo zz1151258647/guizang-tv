@@ -46,7 +46,51 @@ public class HomeGuardPolicyTest {
     @Test public void handlesOnlyHomeKeyWhenGuardEnabled() {
         assertTrue(HomeGuardPolicy.shouldHandleHomeKey(true, HomeGuardPolicy.KEYCODE_HOME));
         assertFalse(HomeGuardPolicy.shouldHandleHomeKey(false, HomeGuardPolicy.KEYCODE_HOME));
-        assertFalse(HomeGuardPolicy.shouldHandleHomeKey(true, 4));
+        assertFalse(HomeGuardPolicy.shouldHandleHomeKey(true, HomeGuardPolicy.KEYCODE_BACK));
         assertFalse(HomeGuardPolicy.shouldHandleHomeKey(true, 23));
+    }
+
+    @Test public void backKeyRedirectsOnlyOnAllowedStockHomeRoot() {
+        assertTrue(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_BACK,
+                "com.mitv.tvhome", "com.mitv.tvhome.MainActivity", 5000L, -1L));
+        assertTrue(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_BACK,
+                "com.mitv.tvhome", "com.mitv.tvhome.ui.MainActivityUserMode", 5000L, -1L));
+        assertFalse(HomeGuardPolicy.shouldRedirectOnKey(
+                true, false, HomeGuardPolicy.KEYCODE_BACK,
+                "com.mitv.tvhome", "com.mitv.tvhome.MainActivity", 5000L, -1L));
+    }
+
+    @Test public void backKeyDoesNotInterceptStockSubPagesOrOtherApps() {
+        assertFalse(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_BACK,
+                "com.mitv.tvhome", "com.mitv.tvhome.DetailsActivity", 5000L, -1L));
+        assertFalse(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_BACK,
+                "com.mitv.tvhome", "com.mitv.tvhome.SearchActivity", 5000L, -1L));
+        assertFalse(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_BACK,
+                "dev.frost819.newbv", "dev.frost819.newbv.app.MainActivity", 5000L, -1L));
+    }
+
+    @Test public void homeKeyRedirectsAndRespectsCooldown() {
+        assertTrue(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_HOME,
+                "com.mitv.tvhome", "com.mitv.tvhome.DetailsActivity", 5000L, -1L));
+        assertFalse(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_HOME,
+                "com.mitv.tvhome", "com.mitv.tvhome.MainActivity", 5799L, 5000L));
+        assertTrue(HomeGuardPolicy.shouldRedirectOnKey(
+                true, true, HomeGuardPolicy.KEYCODE_HOME,
+                "com.mitv.tvhome", "com.mitv.tvhome.MainActivity", 5800L, 5000L));
+    }
+
+    @Test public void filtersNonActivityWindowClasses() {
+        assertTrue(HomeGuardPolicy.isTrackableActivityClass("com.mitv.tvhome", "com.mitv.tvhome.MainActivity"));
+        assertTrue(HomeGuardPolicy.isTrackableActivityClass("com.mitv.tvhome", "com.mitv.tvhome.DetailsActivity"));
+        assertFalse(HomeGuardPolicy.isTrackableActivityClass("com.mitv.tvhome", "android.widget.Toast"));
+        assertFalse(HomeGuardPolicy.isTrackableActivityClass("com.mitv.tvhome", "android.widget.PopupWindow$PopupDecorView"));
+        assertFalse(HomeGuardPolicy.isTrackableActivityClass("com.mitv.tvhome", "android.widget.ProgressBar"));
     }
 }

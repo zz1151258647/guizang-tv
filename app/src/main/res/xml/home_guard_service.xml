@@ -5,5 +5,4 @@
     android:canRequestFilterKeyEvents="true"
     android:canRetrieveWindowContent="false"
     android:description="@string/home_guard_description"
-    android:notificationTimeout="100"
-    android:packageNames="com.mitv.tvhome" />
+    android:notificationTimeout="0" />

@@ -19,10 +19,10 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
     HomeSettings settings;
     HomeWeather weather;
     HomeAssistant assistant;
+    AppLibrary library;
     HomeSurface surface;
     private FrameLayout root;
     private ImageView photo, transition;
-    private AlertDialog library;
     private boolean resumed;
     private int selected;
     private final Runnable tick = new Runnable(){public void run(){
@@ -43,6 +43,11 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
         weather=new HomeWeather(this,this::weatherChanged);
         settings=new HomeSettings(this);
         assistant=new HomeAssistant(this);
+        library=new AppLibrary(this);
+        if(Build.VERSION.SDK_INT>=33){
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
+        }
         wallpapers.changed=()->{if(surface!=null)surface.wallpaper(wallpaperDrawable());};
         setContentView(root);refreshHome();surface.focusApp();
     }
@@ -62,7 +67,7 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
     HomeSurface preview(){HomeSurface view=new HomeSurface(this,appearance,items,wallpaperDrawable(),selected,true,this);view.weather(weather.current());return view;}
     void weatherChanged(){if(surface!=null)surface.weather(weather.current());if(settings!=null)settings.weatherChanged();}
     Drawable wallpaperDrawable(){return photo.getDrawable();}
-    void updateRotation(){if(weather!=null)weather.active(resumed&&!settings.showing()&&(assistant==null||!assistant.showing())&&(library==null||!library.isShowing()));if(resumed&&appearance.get("background")==0&&!settings.showing()&&(assistant==null||!assistant.showing())&&(library==null||!library.isShowing()))wallpapers.resume();else wallpapers.pause();}
+    void updateRotation(){if(weather!=null)weather.active(resumed&&!settings.showing()&&(assistant==null||!assistant.showing())&&(library==null||!library.showing()));if(resumed&&appearance.get("background")==0&&!settings.showing()&&(assistant==null||!assistant.showing())&&(library==null||!library.showing()))wallpapers.resume();else wallpapers.pause();}
     @Override public void selected(int index){selected=index;getSharedPreferences("frame-home",0).edit().putInt("selected",index).apply();}
     @Override public void open(String id){
         if(id.startsWith("hdmi:")){if(!XiaomiControls.openHdmi(this,Integer.parseInt(id.substring(5))))message("暂时无法切换信号源");return;}
@@ -83,7 +88,7 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
         }
     }
     void systemSettings(){Intent i=XiaomiControls.settings(this,Settings.ACTION_SETTINGS);if(i==null)i=new Intent(Settings.ACTION_SETTINGS);launch(i,"暂时无法打开设置");}
-    private Intent resolveLaunchIntent(String id){
+    Intent resolveLaunchIntent(String id){
         Intent intent=getPackageManager().getLeanbackLaunchIntentForPackage(id);
         if(intent==null)intent=getPackageManager().getLaunchIntentForPackage(id);
         if(intent!=null)return intent;
@@ -113,17 +118,18 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
     }
     private void launch(Intent i,String error){if(i==null){message(error);return;}try{startActivity(i);}catch(RuntimeException unavailable){message(error);}}
     private void showLibrary(){
-        items.discover();List<String> ids=new ArrayList<>(items.names.keySet());ids.removeIf(id->id.startsWith("hdmi:") || resolveLaunchIntent(id)==null);
-        Collator collator=Collator.getInstance(Locale.CHINA);ids.sort((a,b)->collator.compare(items.name(a),items.name(b)));
-        String[] labels=new String[ids.size()];for(int i=0;i<labels.length;i++)labels[i]=items.name(ids.get(i));
-        library=new AlertDialog.Builder(this).setTitle("全部应用").setItems(labels,(d,i)->open(ids.get(i))).setNegativeButton("返回",null).create();
-        library.setOnDismissListener(d->{surface.controls.get(0).requestFocus();updateRotation();});library.show();updateRotation();
+        library.show();
     }
     @Override protected void onResume(){super.onResume();resumed=true;HomeGuardService.clearStockHomeAllowance(this);assistant.active(true);BootStart.confirm(this);handler.removeCallbacks(tick);tick.run();updateRotation();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);}
-    @Override protected void onPause(){resumed=false;assistant.active(false);weather.active(false);handler.removeCallbacks(tick);wallpapers.pause();if(library!=null)library.dismiss();super.onPause();}
-    @Override protected void onDestroy(){assistant.destroy();settings.close();weather.destroy();wallpapers.destroy();handler.removeCallbacksAndMessages(null);super.onDestroy();}
-    @Override public void onBackPressed(){if(surface.controls.contains(getCurrentFocus()))surface.focusApp();else if(XiaomiControls.enabled())stockHome();else super.onBackPressed();}
+    @Override protected void onPause(){resumed=false;assistant.active(false);weather.active(false);handler.removeCallbacks(tick);wallpapers.pause();if(library!=null)library.close();super.onPause();}
+    @Override protected void onDestroy(){assistant.destroy();settings.close();if(library!=null)library.close();weather.destroy();wallpapers.destroy();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public void onBackPressed(){
+        if(library!=null&&library.showing()){library.close();return;}
+        if(settings!=null&&settings.showing()){settings.close();return;}
+        if(surface!=null&&surface.controls.contains(getCurrentFocus())){surface.focusApp();}
+        // Consume Back on GuiZang TV root without exiting to stock home or finishing.
+    }
     @Override public void dump(String prefix,java.io.FileDescriptor fd,java.io.PrintWriter out,String[] args){
         super.dump(prefix,fd,out,args);wallpapers.dump(out);BootStart.dump(this,out);HomeGuardService.dump(this,out);weather.dump(out);
         out.println("HomeAppearance: "+appearance.prefs.getAll()+" items="+items.order+" settings="+settings.page());
