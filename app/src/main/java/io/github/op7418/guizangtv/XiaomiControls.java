@@ -8,15 +8,30 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.provider.Settings;
 
-/** Local profile verified on MiTV-MTSU0, OS3.0.119.0.UTSMATV. */
+/** Local profile verified on MiTV-MTSU0 (OS3.0.119.0.UTSMATV) and adapted for MiTV-MFFU0 (OS4.0.18.0.UFFMATV). */
 final class XiaomiControls {
     private XiaomiControls() { }
 
-    static boolean enabled() {
-        return "MiTV-MTSU0".equals(Build.MODEL);
+    static boolean isSupportedModel(String model) {
+        return "MiTV-MTSU0".equals(model) || "MiTV-MFFU0".equals(model);
     }
 
-    /** Observed on this firmware: source 23 = HDMI 1, source 24 = HDMI 2. */
+    static boolean isBootStartSupportedModel(String model) {
+        return "MiTV-MTSU0".equals(model);
+    }
+
+    static boolean enabled() {
+        return isSupportedModel(Build.MODEL);
+    }
+
+    static boolean bootStartSupported() {
+        return isBootStartSupportedModel(Build.MODEL);
+    }
+
+    /**
+     * Observed on MiTV-MTSU0: source 23 = HDMI 1, source 24 = HDMI 2.
+     * MiTV-MFFU0 also exposes ExternalSourceActivity (HW5..HW8); input = 22 + port is pending on-device verification.
+     */
     static boolean openHdmi(Context context, int port) {
         if (!enabled() || port < 1 || port > 2) return false;
         ComponentName target = new ComponentName("com.xiaomi.mitv.tvplayer",
@@ -76,7 +91,12 @@ final class XiaomiControls {
             case "com.xiaodianshi.tv.yst": return "哔哩哔哩";
             case "com.xiaomi.mitv.smartshare": return "小米投屏";
             case "com.mitv.gallery": return "相册";
-            case "com.mitv.tvhome": return "小米原桌面";
+            case "com.mitv.tvhome": return "小米桌面";
+            case "com.visionmpv.tv": return "视界";
+            case "dev.frost819.newbv": return "B站";
+            case "com.github.mytv.dv": return "抖音";
+            case "com.gitv.dvb.live": return "宽带电视";
+            case "com.github.metacubex.clash.meta": return "Clash";
             default: return original;
         }
     }

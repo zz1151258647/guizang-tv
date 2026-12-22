@@ -10,10 +10,15 @@ final class HomeIcons {
         switch(id){
             case "hdmi:2":resource=R.drawable.mark_playstation;break;
             case "hdmi:1":resource=R.drawable.mark_appletv;break;
-            case "com.xiaodianshi.tv.yst":resource=R.drawable.mark_bilibili;break;
+            case "com.xiaodianshi.tv.yst":
+            case "dev.frost819.newbv":resource=R.drawable.mark_bilibili;break;
             case "com.xiaomi.mitv.smartshare":resource=R.drawable.mark_broadcast;break;
             case "com.mitv.gallery":resource=R.drawable.mark_image;break;
             case "com.mitv.tvhome":resource=R.drawable.mark_house;break;
+            case "com.visionmpv.tv":
+            case "com.github.mytv.dv":
+            case "com.gitv.dvb.live":resource=R.drawable.mark_monitor_play;break;
+            case "com.github.metacubex.clash.meta":resource=R.drawable.mark_app_window;break;
             case "control:assistant":resource=R.drawable.mark_chat_circle_dots;break;
             case "control:settings":resource=R.drawable.mark_gear_six;break;
             case "control:inputs":resource=R.drawable.mark_monitor_play;break;

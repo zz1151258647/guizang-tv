@@ -11,6 +11,19 @@
 | 桌面渲染尺寸 | 1920 × 1080，density 320 |
 | 最低 API | 26（Android 8），仅编译要求，不代表完成其他机型实测 |
 
+## 已编译待实机核验配置
+
+| 项目 | 配置 |
+| --- | --- |
+| 设备型号 | MiTV-MFFU0（`finch`） |
+| 机型名称 | 小米 65 寸 RGB Mini LED |
+| Android | 14 / API 34 |
+| 固件 | OS4.0.18.0.UFFMATV |
+| 桌面渲染尺寸 | 1920 × 1080，density 320 |
+| 核验状态 | 已完成只读 ADB 组件探测与云端编译，待实机安装点击核验 |
+
+`MiTV-MFFU0` 已确认存在 `ExternalSourceActivity`（物理 HDMI 口 `HW5`..`HW8`）、`com.xiaomi.mitv.settings/.entry.MainActivity`、`.wifi.MitvWifiActivity`、`SettingsBroadcastReceiver`（`INPUTSOURCE_POPUP`）与 `com.mitv.tvhome/.MainActivity`；HDMI 2（`input=24`）、无 launcher category 应用（`com.gitv.dvb.live/.activity.PlayActivity`）与信号源弹窗仍需实机点击确认。实验性开机自动进入（`start_3rd_app`）仍仅限 `MiTV-MTSU0`，未对 `MiTV-MFFU0` 放开。
+
 小米 HDMI 调用使用 `com.xiaomi.mitv.tvplayer.ExternalSourceActivity`，action 为
 `com.xiaomi.mitv.tvplayer.EXTSRC_PLAY`，`input=23` / `24` 分别对应已测试固件的 HDMI 1 / 2。
 调用前检查机型、组件是否导出及所需权限；失败时提示，不修改系统设置。

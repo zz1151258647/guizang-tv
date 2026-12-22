@@ -67,9 +67,7 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
     @Override public void open(String id){
         if(id.startsWith("hdmi:")){if(!XiaomiControls.openHdmi(this,Integer.parseInt(id.substring(5))))message("暂时无法切换信号源");return;}
         if("com.mitv.tvhome".equals(id)){stockHome();return;}
-        Intent intent=getPackageManager().getLeanbackLaunchIntentForPackage(id);
-        if(intent==null)intent=getPackageManager().getLaunchIntentForPackage(id);
-        launch(intent,"应用暂时不可用");
+        launch(resolveLaunchIntent(id),"应用暂时不可用");
     }
     @Override public void control(int index){
         if(index==0)showLibrary();
@@ -79,9 +77,37 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
     }
     void stockHome(){if(!XiaomiControls.startStockHome(this,new ComponentName("com.mitv.tvhome","com.mitv.tvhome.MainActivity")))message("暂时无法打开小米原桌面");}
     void systemSettings(){Intent i=XiaomiControls.settings(this,Settings.ACTION_SETTINGS);if(i==null)i=new Intent(Settings.ACTION_SETTINGS);launch(i,"暂时无法打开设置");}
+    private Intent resolveLaunchIntent(String id){
+        Intent intent=getPackageManager().getLeanbackLaunchIntentForPackage(id);
+        if(intent==null)intent=getPackageManager().getLaunchIntentForPackage(id);
+        if(intent!=null)return intent;
+        ComponentName component=explicitComponent(id);
+        if(component==null)return null;
+        try{
+            android.content.pm.ActivityInfo info=getPackageManager().getActivityInfo(component,0);
+            if(!info.enabled||!info.exported)return null;
+            if(info.permission!=null&&checkSelfPermission(info.permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return null;
+            return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_DEFAULT)
+                    .setComponent(component)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        }catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException unavailable){
+            android.util.Log.w("TvHome.Launch","Explicit launch entry unavailable for "+id,unavailable);
+            return null;
+        }
+    }
+    static ComponentName explicitComponent(String id){
+        switch(id){
+            case "com.visionmpv.tv":return new ComponentName("com.visionmpv.tv","com.visionmpv.tv.MainActivity");
+            case "dev.frost819.newbv":return new ComponentName("dev.frost819.newbv","dev.frost819.newbv.app.MainActivity");
+            case "com.github.mytv.dv":return new ComponentName("com.github.mytv.dv","com.github.mytv.dv.MainActivity");
+            case "com.gitv.dvb.live":return new ComponentName("com.gitv.dvb.live","com.gitv.dvb.live.activity.PlayActivity");
+            case "com.github.metacubex.clash.meta":return new ComponentName("com.github.metacubex.clash.meta","com.github.kr328.clash.MainActivityAlias");
+            default:return null;
+        }
+    }
     private void launch(Intent i,String error){if(i==null){message(error);return;}try{startActivity(i);}catch(RuntimeException unavailable){message(error);}}
     private void showLibrary(){
-        items.discover();List<String> ids=new ArrayList<>(items.names.keySet());ids.removeIf(id->id.startsWith("hdmi:") || (getPackageManager().getLeanbackLaunchIntentForPackage(id)==null && getPackageManager().getLaunchIntentForPackage(id)==null));
+        items.discover();List<String> ids=new ArrayList<>(items.names.keySet());ids.removeIf(id->id.startsWith("hdmi:") || resolveLaunchIntent(id)==null);
         Collator collator=Collator.getInstance(Locale.CHINA);ids.sort((a,b)->collator.compare(items.name(a),items.name(b)));
         String[] labels=new String[ids.size()];for(int i=0;i<labels.length;i++)labels[i]=items.name(ids.get(i));
         library=new AlertDialog.Builder(this).setTitle("全部应用").setItems(labels,(d,i)->open(ids.get(i))).setNegativeButton("返回",null).create();
