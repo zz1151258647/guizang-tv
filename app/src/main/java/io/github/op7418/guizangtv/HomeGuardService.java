@@ -5,10 +5,13 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.KeyEvent;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 import java.io.PrintWriter;
 
@@ -18,17 +21,38 @@ public final class HomeGuardService extends AccessibilityService {
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_ALLOW_STOCK_HOME = "allow_stock_home";
     private static final String KEY_LAST_STOCK_HOME_CLICK = "last_stock_home_click";
+    private static final long DEFAULT_LONG_PRESS_MS = 500L;
 
-    private long lastRedirectMs = -1L;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final HomeGuardPolicy.HomeKeyTracker homeKeyTracker = new HomeGuardPolicy.HomeKeyTracker();
+    private long lastWindowRedirectMs = -1L;
+    private long lastBackRedirectMs = -1L;
     private String lastPkg;
     private String lastClass;
-    private int consumedKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+    private int consumedBackKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+
+    private final Runnable homeLongPressRunnable = () -> {
+        int action = homeKeyTracker.onLongPressTimeout(isGuardEnabled(this));
+        if (action == HomeGuardPolicy.ACTION_OPEN_RECENTS) {
+            performGlobalAction(GLOBAL_ACTION_RECENTS);
+        }
+    };
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        lastRedirectMs = -1L;
-        consumedKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+        lastWindowRedirectMs = -1L;
+        lastBackRedirectMs = -1L;
+        consumedBackKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+        homeKeyTracker.active = false;
+        homeKeyTracker.longPressTriggered = false;
+        mainHandler.removeCallbacks(homeLongPressRunnable);
+    }
+
+    @Override
+    public void onDestroy() {
+        mainHandler.removeCallbacks(homeLongPressRunnable);
+        super.onDestroy();
     }
 
     @Override
@@ -45,11 +69,12 @@ public final class HomeGuardService extends AccessibilityService {
                 event.getPackageName(),
                 event.getClassName(),
                 now,
-                lastRedirectMs,
+                lastWindowRedirectMs,
                 lastStockHomeClick(this))) {
             return;
         }
-        launchHome(now);
+        lastWindowRedirectMs = now;
+        launchHome();
     }
 
     @Override
@@ -57,35 +82,67 @@ public final class HomeGuardService extends AccessibilityService {
         if (event == null) return false;
         int keyCode = event.getKeyCode();
         int action = event.getAction();
-        if (action == KeyEvent.ACTION_DOWN) {
-            if (event.getRepeatCount() > 0) {
-                return consumedKeyDown == keyCode;
+        boolean guardEnabled = isGuardEnabled(this);
+
+        if (keyCode == KeyEvent.KEYCODE_HOME) {
+            if (action == KeyEvent.ACTION_DOWN) {
+                int decision = homeKeyTracker.onDown(guardEnabled, event.getRepeatCount());
+                if (decision == HomeGuardPolicy.ACTION_START_LONG_PRESS_TIMER) {
+                    mainHandler.removeCallbacks(homeLongPressRunnable);
+                    long timeout = ViewConfiguration.getLongPressTimeout();
+                    mainHandler.postDelayed(homeLongPressRunnable, timeout > 0 ? timeout : DEFAULT_LONG_PRESS_MS);
+                    return true;
+                }
+                return decision == HomeGuardPolicy.ACTION_CONSUME;
             }
-            long now = SystemClock.elapsedRealtime();
-            if (!HomeGuardPolicy.shouldRedirectOnKey(
-                    isGuardEnabled(this),
-                    isStockHomeAllowed(this),
-                    keyCode,
-                    lastPkg,
-                    lastClass,
-                    now,
-                    lastRedirectMs)) {
-                return false;
+            if (action == KeyEvent.ACTION_UP || action == KeyEvent.ACTION_CANCEL) {
+                mainHandler.removeCallbacks(homeLongPressRunnable);
+                int decision = homeKeyTracker.onUpOrCancel(guardEnabled, action == KeyEvent.ACTION_CANCEL);
+                if (decision == HomeGuardPolicy.ACTION_REDIRECT_HOME) {
+                    clearStockHomeAllowance(this);
+                    launchHome();
+                    return true;
+                }
+                return decision == HomeGuardPolicy.ACTION_CONSUME;
             }
-            consumedKeyDown = keyCode;
-            clearStockHomeAllowance(this);
-            launchHome(now);
-            return true;
+            return guardEnabled;
         }
-        if (action == KeyEvent.ACTION_UP && consumedKeyDown == keyCode) {
-            consumedKeyDown = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
+
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (action == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() > 0) {
+                    return consumedBackKeyDown == keyCode;
+                }
+                long now = SystemClock.elapsedRealtime();
+                if (!HomeGuardPolicy.shouldRedirectOnKey(
+                        guardEnabled,
+                        isStockHomeAllowed(this),
+                        keyCode,
+                        lastPkg,
+                        lastClass,
+                        now,
+                        lastBackRedirectMs)) {
+                    return false;
+                }
+                consumedBackKeyDown = keyCode;
+                lastBackRedirectMs = now;
+                clearStockHomeAllowance(this);
+                launchHome();
+                return true;
+            }
+            if (action == KeyEvent.ACTION_UP && consumedBackKeyDown == keyCode) {
+                consumedBackKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+                return true;
+            }
+            if (action == KeyEvent.ACTION_CANCEL && consumedBackKeyDown == keyCode) {
+                consumedBackKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+                return true;
+            }
         }
         return false;
     }
 
-    private void launchHome(long now) {
-        lastRedirectMs = now;
+    private void launchHome() {
         Intent intent = new Intent(this, FrameHomeActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP

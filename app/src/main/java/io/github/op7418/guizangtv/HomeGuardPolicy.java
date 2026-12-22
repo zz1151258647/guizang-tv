@@ -7,7 +7,56 @@ final class HomeGuardPolicy {
     static final int KEYCODE_HOME = 3;
     static final int KEYCODE_BACK = 4;
 
+    static final int ACTION_PASS_THROUGH = 0;
+    static final int ACTION_CONSUME = 1;
+    static final int ACTION_START_LONG_PRESS_TIMER = 2;
+    static final int ACTION_OPEN_RECENTS = 3;
+    static final int ACTION_REDIRECT_HOME = 4;
+
     private HomeGuardPolicy() { }
+
+    static final class HomeKeyTracker {
+        boolean active;
+        boolean longPressTriggered;
+
+        int onDown(boolean guardEnabled, int repeatCount) {
+            if (!guardEnabled) {
+                active = false;
+                longPressTriggered = false;
+                return ACTION_PASS_THROUGH;
+            }
+            if (repeatCount > 0) {
+                return active ? ACTION_CONSUME : ACTION_PASS_THROUGH;
+            }
+            active = true;
+            longPressTriggered = false;
+            return ACTION_START_LONG_PRESS_TIMER;
+        }
+
+        int onLongPressTimeout(boolean guardEnabled) {
+            if (!guardEnabled || !active || longPressTriggered) {
+                return ACTION_PASS_THROUGH;
+            }
+            longPressTriggered = true;
+            return ACTION_OPEN_RECENTS;
+        }
+
+        int onUpOrCancel(boolean guardEnabled, boolean isCancel) {
+            if (!active) {
+                return guardEnabled ? ACTION_CONSUME : ACTION_PASS_THROUGH;
+            }
+            boolean wasLongPress = longPressTriggered;
+            active = false;
+            longPressTriggered = false;
+            if (!guardEnabled) {
+                return ACTION_PASS_THROUGH;
+            }
+            if (isCancel || wasLongPress) {
+                return ACTION_CONSUME;
+            }
+            return ACTION_REDIRECT_HOME;
+        }
+    }
 
     static boolean isTrackableActivityClass(CharSequence packageName, CharSequence className) {
         if (packageName == null || className == null) return false;

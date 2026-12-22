@@ -93,4 +93,27 @@ public class HomeGuardPolicyTest {
         assertFalse(HomeGuardPolicy.isTrackableActivityClass("com.mitv.tvhome", "android.widget.PopupWindow$PopupDecorView"));
         assertFalse(HomeGuardPolicy.isTrackableActivityClass("com.mitv.tvhome", "android.widget.ProgressBar"));
     }
+
+    @Test public void homeKeyTrackerHandlesShortDoubleLongAndCancel() {
+        HomeGuardPolicy.HomeKeyTracker tracker = new HomeGuardPolicy.HomeKeyTracker();
+
+        // Short press 1
+        assertEquals(HomeGuardPolicy.ACTION_START_LONG_PRESS_TIMER, tracker.onDown(true, 0));
+        assertEquals(HomeGuardPolicy.ACTION_REDIRECT_HOME, tracker.onUpOrCancel(true, false));
+
+        // Immediate rapid second press must also redirect (no cooldown block)
+        assertEquals(HomeGuardPolicy.ACTION_START_LONG_PRESS_TIMER, tracker.onDown(true, 0));
+        assertEquals(HomeGuardPolicy.ACTION_REDIRECT_HOME, tracker.onUpOrCancel(true, false));
+
+        // Repeat ACTION_DOWN is consumed without resetting timer; long press opens recents and UP does not redirect
+        assertEquals(HomeGuardPolicy.ACTION_START_LONG_PRESS_TIMER, tracker.onDown(true, 0));
+        assertEquals(HomeGuardPolicy.ACTION_CONSUME, tracker.onDown(true, 1));
+        assertEquals(HomeGuardPolicy.ACTION_OPEN_RECENTS, tracker.onLongPressTimeout(true));
+        assertEquals(HomeGuardPolicy.ACTION_CONSUME, tracker.onUpOrCancel(true, false));
+
+        // Cancel stops without redirecting
+        assertEquals(HomeGuardPolicy.ACTION_START_LONG_PRESS_TIMER, tracker.onDown(true, 0));
+        assertEquals(HomeGuardPolicy.ACTION_CONSUME, tracker.onUpOrCancel(true, true));
+        assertEquals(HomeGuardPolicy.ACTION_PASS_THROUGH, tracker.onLongPressTimeout(true));
+    }
 }
