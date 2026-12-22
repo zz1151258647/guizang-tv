@@ -25,7 +25,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.9'
+      - name: Prepare fixed debug keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.GUIZANG_DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.GUIZANG_DEBUG_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/guizang-debug.keystore"
+            echo "GUIZANG_KEYSTORE_PATH=$RUNNER_TEMP/guizang-debug.keystore" >> "$GITHUB_ENV"
+            echo "GUIZANG_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "Fixed debug keystore configured"
+          else
+            echo "Fixed debug keystore secrets not set; using default debug signing"
+          fi
       - run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Verify debug APK signature
+        run: "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
       - run: |
           python3 -m venv .venv
           .venv/bin/pip install 'Pillow>=11,<13'
