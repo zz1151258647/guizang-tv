@@ -43,5 +43,15 @@
                 <category android:name="android.intent.category.INFO" />
             </intent-filter>
         </activity>
+        <service android:name=".HomeGuardService"
+            android:label="@string/home_guard_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice"
+                android:resource="@xml/home_guard_service" />
+        </service>
     </application>
 </manifest>

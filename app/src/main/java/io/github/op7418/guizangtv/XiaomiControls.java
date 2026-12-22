@@ -8,7 +8,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.provider.Settings;
 
-/** Local profile verified on MiTV-MTSU0 (OS3.0.119.0.UTSMATV) and adapted for MiTV-MFFU0 (OS4.0.18.0.UFFMATV). */
+/** Local profile verified on MiTV-MTSU0 (OS3.0.119.0.UTSMATV) and MiTV-MFFU0 (OS4.0.18.0.UFFMATV). */
 final class XiaomiControls {
     private XiaomiControls() { }
 
@@ -17,7 +17,7 @@ final class XiaomiControls {
     }
 
     static boolean isBootStartSupportedModel(String model) {
-        return "MiTV-MTSU0".equals(model);
+        return "MiTV-MTSU0".equals(model) || "MiTV-MFFU0".equals(model);
     }
 
     static boolean enabled() {
@@ -29,8 +29,8 @@ final class XiaomiControls {
     }
 
     /**
-     * Observed on MiTV-MTSU0: source 23 = HDMI 1, source 24 = HDMI 2.
-     * MiTV-MFFU0 also exposes ExternalSourceActivity (HW5..HW8); input = 22 + port is pending on-device verification.
+     * Observed on MiTV-MTSU0 (source 23 = HDMI 1, source 24 = HDMI 2)
+     * and verified on MiTV-MFFU0 (HDMI 2 input=24 switches to HDMI 2).
      */
     static boolean openHdmi(Context context, int port) {
         if (!enabled() || port < 1 || port > 2) return false;

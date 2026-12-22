@@ -12,10 +12,11 @@ public class XiaomiControlsTest {
         assertFalse(XiaomiControls.isSupportedModel(null));
     }
 
-    @Test public void bootStartRemainsLimitedToMtsu0() {
+    @Test public void bootStartSupportsMtsu0AndMffu0Only() {
         assertTrue(XiaomiControls.isBootStartSupportedModel("MiTV-MTSU0"));
-        assertFalse(XiaomiControls.isBootStartSupportedModel("MiTV-MFFU0"));
+        assertTrue(XiaomiControls.isBootStartSupportedModel("MiTV-MFFU0"));
         assertFalse(XiaomiControls.isBootStartSupportedModel("MiTV-OTHER"));
+        assertFalse(XiaomiControls.isBootStartSupportedModel(""));
         assertFalse(XiaomiControls.isBootStartSupportedModel(null));
     }
 }

@@ -11,7 +11,7 @@
 | 桌面渲染尺寸 | 1920 × 1080，density 320 |
 | 最低 API | 26（Android 8），仅编译要求，不代表完成其他机型实测 |
 
-## 已编译待实机核验配置
+## 已实机点测配置（MiTV-MFFU0）
 
 | 项目 | 配置 |
 | --- | --- |
@@ -20,9 +20,12 @@
 | Android | 14 / API 34 |
 | 固件 | OS4.0.18.0.UFFMATV |
 | 桌面渲染尺寸 | 1920 × 1080，density 320 |
-| 核验状态 | 已完成只读 ADB 组件探测与云端编译，待实机安装点击核验 |
+| 核验状态 | 7 项入口与「其他信号源」弹窗已实机点测通过（HDMI 2 `input=24` 已确认切到 `HDMI2`） |
 
-`MiTV-MFFU0` 已确认存在 `ExternalSourceActivity`（物理 HDMI 口 `HW5`..`HW8`）、`com.xiaomi.mitv.settings/.entry.MainActivity`、`.wifi.MitvWifiActivity`、`SettingsBroadcastReceiver`（`INPUTSOURCE_POPUP`）与 `com.mitv.tvhome/.MainActivity`；HDMI 2（`input=24`）、无 launcher category 应用（`com.gitv.dvb.live/.activity.PlayActivity`）与信号源弹窗仍需实机点击确认。实验性开机自动进入（`start_3rd_app`）仍仅限 `MiTV-MTSU0`，未对 `MiTV-MFFU0` 放开。
+`MiTV-MFFU0` 已确认支持 `ExternalSourceActivity`（`input=24` 切到 `HDMI2`）、`com.xiaomi.mitv.settings/.entry.MainActivity`、`.wifi.MitvWifiActivity`、`SettingsBroadcastReceiver`（`INPUTSOURCE_POPUP`）与 `com.mitv.tvhome/.MainActivity`。
+
+- 实验性开机自动进入（`start_3rd_app`）已对 `MiTV-MFFU0` 解锁，默认仍为关闭；`MiTV-MFFU0` 默认 `boot_auto_play=1` 可能优先于 `start_3rd_app`，完整重启后需实机核验。
+- 可选「主页键守护」（`HomeGuardService`，默认关闭）：仅在应用内开关与系统无障碍同时开启时监听 `com.mitv.tvhome` 主界面切换并拉回归藏电视；零联网、不读取窗口内容、不禁用原厂桌面，点「小米桌面」可临时放行浏览原桌面，关闭开关或卸载即完全恢复。
 
 小米 HDMI 调用使用 `com.xiaomi.mitv.tvplayer.ExternalSourceActivity`，action 为
 `com.xiaomi.mitv.tvplayer.EXTSRC_PLAY`，`input=23` / `24` 分别对应已测试固件的 HDMI 1 / 2。
