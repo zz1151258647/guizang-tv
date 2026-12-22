@@ -49,4 +49,34 @@ public class AppLibraryPolicyTest {
         hidden = AppLibraryPolicy.toggleHidden(hidden, "com.gitv.dvb.live");
         assertFalse(hidden.contains("com.gitv.dvb.live"));
     }
+
+    @Test public void threeStateModeTransitionsAndBackHierarchy() {
+        AppLibraryPolicy.ModeState state = new AppLibraryPolicy.ModeState();
+        assertEquals(AppLibraryPolicy.MODE_BROWSE, state.mode);
+        assertFalse(state.onBack());
+
+        // Long-press OK in Browse -> Drag -> Back drops to Edit -> Back returns to Browse
+        state.enterDrag("com.gitv.dvb.live");
+        assertEquals(AppLibraryPolicy.MODE_DRAG, state.mode);
+        assertEquals("com.gitv.dvb.live", state.grabbedId);
+
+        assertTrue(state.onBack());
+        assertEquals(AppLibraryPolicy.MODE_EDIT, state.mode);
+        assertNull(state.grabbedId);
+
+        assertTrue(state.onBack());
+        assertEquals(AppLibraryPolicy.MODE_BROWSE, state.mode);
+        assertFalse(state.onBack());
+    }
+
+    @Test public void hiddenToggleAndUninstallVisibilityRules() {
+        assertFalse(AppLibraryPolicy.shouldShowHiddenToggle(AppLibraryPolicy.MODE_BROWSE, 0));
+        assertTrue(AppLibraryPolicy.shouldShowHiddenToggle(AppLibraryPolicy.MODE_BROWSE, 2));
+        assertTrue(AppLibraryPolicy.shouldShowHiddenToggle(AppLibraryPolicy.MODE_EDIT, 0));
+        assertTrue(AppLibraryPolicy.shouldShowHiddenToggle(AppLibraryPolicy.MODE_DRAG, 0));
+
+        assertFalse(AppLibraryPolicy.canUninstall("io.github.op7418.guizangtv", "io.github.op7418.guizangtv"));
+        assertFalse(AppLibraryPolicy.canUninstall("hdmi:2", "io.github.op7418.guizangtv"));
+        assertTrue(AppLibraryPolicy.canUninstall("com.gitv.dvb.live", "io.github.op7418.guizangtv"));
+    }
 }

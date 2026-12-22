@@ -70,7 +70,7 @@ final class HomeSettings {
         rendering=true;choices.clear();
         boolean overview=page.equals("overview");
         LinearLayout panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(a.dp(70),a.dp(overview?42:24),a.dp(70),a.dp(30));
+        panel.setPadding(a.dp(70),a.dp(overview?42:24),a.dp(70),a.dp(24));
         if(!overview){
             TextView back=label("‹  "+(page.equals("wallpaper")||page.equals("rotation")?"背景":"设置"),14);
             back.setTextColor(0xBBFFFFFF);back.setFocusable(true);back.setOnClickListener(v->back());
@@ -94,8 +94,6 @@ final class HomeSettings {
         status=label("首页预览",14);status.setTextColor(0xBFFFFFFF);status.setPadding(0,a.dp(16),0,0);
         right.addView(status,new LinearLayout.LayoutParams(-1,a.dp(65)));
         if(overview)right.setVisibility(View.GONE);
-        TextView footer=label(overview?"确定  打开选项":"确定  应用设置        返回  上一级",13);footer.setTextColor(0xA6FFFFFF);
-        panel.addView(footer,new LinearLayout.LayoutParams(-1,a.dp(26)));
         switch(page){
             case "overview":
                 entry("背景", "壁纸、轮播与纯色",()->go("background"));entry("布局","列表、Dock、图标与文字",()->go("layout"));

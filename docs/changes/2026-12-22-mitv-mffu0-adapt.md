@@ -8,7 +8,8 @@
 - `XiaomiControls` 新增 `MiTV-MFFU0` 机型识别并保留 `MiTV-MTSU0` 兼容；`BootStart` 同步解锁 `MiTV-MFFU0`（默认仍关闭，提示 `boot_auto_play=1` 优先级风险）。
 - `HomeItems` 默认首页入口调整为 7 项（`PlayStation 5` / `视界` / `B站` / `抖音` / `宽带电视` / `小米桌面` / `Clash`），同步更新 `HomeIcons` 图标映射。
 - `FrameHomeActivity` 为缺少 `LAUNCHER` / `LEANBACK_LAUNCHER` category 的应用（如 `com.gitv.dvb.live/.activity.PlayActivity`）增加显式 `ComponentName` 安全回退启动（校验 `enabled`、`exported` 与权限），并在 `AndroidManifest.xml` `<queries>` 中声明相关包名。
-- `FrameHomeActivity` 根界面拦截返回键（不退出到小米桌面、不 `finish()`），并重做「全部应用」为 5 列毛玻璃大图标全屏网格（`AppLibrary`，复用 `WallpaperMaterial` 高斯模糊背景、完整显示 3 排不裁切，支持「管理」模式排序、拖动排序与隐藏/恢复，规则抽离至 `AppLibraryPolicy` 并持久化）。
+- `FrameHomeActivity` 根界面拦截返回键（不退出到小米桌面、不 `finish()`），并重做「全部应用」为 5 列毛玻璃大图标全屏网格（`AppLibrary`，复用 `WallpaperMaterial` 高斯模糊背景、移除底部常驻提示栏以实现瀑布流底边延伸感，支持「浏览 / 编辑 / 移动」三态交互：长按 OK 直接拿起移动、菜单键切换编辑态、长按 OK 或菜单键弹出隐藏/恢复/卸载菜单，规则抽离至 `AppLibraryPolicy` 并持久化）。
+- `HomeSettings` 同步移除底部常驻提示栏，将释放的垂直空间还给设置列表。
 - `HomeGuardPolicy` / `HomeGuardService` 新增活动窗口跟踪（过滤 Toast/Popup/ProgressBar 等非 Activity 窗口）、`HomeKeyTracker` 短按/连按/长按状态机（短按及快速双按均消费并回归藏桌面，长按触发 `GLOBAL_ACTION_RECENTS` 打开任务管理器后抬起不回跳）以及 `shouldRedirectOnKey`（放行态在小米桌面根页按返回键回归藏，其余子页与按键原样透传）；`home_guard_service.xml` 调整 `notificationTimeout="0"`。
 - 在 `HomeSettings`「电视与启动」与 `BootStart.settings` 增加「主页键守护」入口，并在 `FrameHomeActivity.dump` 输出状态。
 - 补充 `XiaomiControlsTest`、`HomeItemsTest` 与 `HomeGuardPolicyTest` 单元测试，更新 `docs/COMPATIBILITY.md`。

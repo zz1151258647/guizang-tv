@@ -2,17 +2,22 @@ package io.github.op7418.guizangtv;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -28,37 +33,51 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** Full-screen 5-column app grid with frosted-glass management (reorder & hide). */
+/** Full-screen 5-column app grid with 3-state (Browse / Edit / Drag) management. */
 final class AppLibrary {
     private static final int COLUMNS = 5;
+    private static final long DEFAULT_LONG_PRESS_MS = 500L;
     private static final String PREFS = "app-library";
     private static final String KEY_ORDER = "order";
     private static final String KEY_HIDDEN = "hidden";
 
     private final FrameHomeActivity a;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AppLibraryPolicy.ModeState state = new AppLibraryPolicy.ModeState();
+
     private Dialog dialog;
     private FrameLayout stage;
     private ImageView backdrop;
-    private LinearLayout panel;
     private ScrollView scroll;
     private LinearLayout rows;
-    private TextView titleView;
+    private TextView statusBadge;
     private TextView countView;
-    private TextView manageButton;
     private TextView showHiddenButton;
-    private TextView footerView;
     private LinearLayout actionOverlay;
 
     private int backdropRequest;
-    private boolean manageMode;
     private boolean showHidden;
-    private String grabbedId;
     private String focusedId;
+    private String okPendingId;
+    private boolean okLongPressTriggered;
     private List<String> installedIds = new ArrayList<>();
     private List<String> fullOrder = new ArrayList<>();
     private Set<String> hiddenIds = new LinkedHashSet<>();
     private List<String> visibleIds = new ArrayList<>();
     private final List<View> cards = new ArrayList<>();
+
+    private final Runnable okLongPressRunnable = () -> {
+        if (!showing() || actionOverlay != null || okPendingId == null) return;
+        okLongPressTriggered = true;
+        String targetId = okPendingId;
+        if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
+            state.enterDrag(targetId);
+            focusedId = targetId;
+            render();
+        } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
+            showCardActions(targetId);
+        }
+    };
 
     AppLibrary(FrameHomeActivity activity) {
         a = activity;
@@ -70,10 +89,11 @@ final class AppLibrary {
 
     void show() {
         if (showing()) return;
-        manageMode = false;
+        state.mode = AppLibraryPolicy.MODE_BROWSE;
+        state.grabbedId = null;
         showHidden = false;
-        grabbedId = null;
         focusedId = null;
+        cancelOkLongPress();
         loadData();
 
         dialog = new Dialog(a) {
@@ -84,11 +104,26 @@ final class AppLibrary {
 
             @Override
             public boolean dispatchKeyEvent(KeyEvent event) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && event.getRepeatCount() == 0
+                        && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
+                    cancelOkLongPress();
                     if (actionOverlay != null) {
                         closeActionOverlay();
-                    } else {
-                        toggleManageMode();
+                    } else if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
+                        state.enterEdit();
+                        render();
+                    } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
+                        if (focusedId != null && visibleIds.contains(focusedId)) {
+                            showCardActions(focusedId);
+                        } else {
+                            state.onBack();
+                            showHidden = false;
+                            render();
+                        }
+                    } else if (state.mode == AppLibraryPolicy.MODE_DRAG) {
+                        state.dropToEdit();
+                        render();
                     }
                     return true;
                 }
@@ -97,9 +132,10 @@ final class AppLibrary {
         };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setOnDismissListener(d -> {
-            manageMode = false;
+            cancelOkLongPress();
+            state.mode = AppLibraryPolicy.MODE_BROWSE;
+            state.grabbedId = null;
             showHidden = false;
-            grabbedId = null;
             actionOverlay = null;
             a.updateRotation();
             if (a.surface != null && !a.surface.controls.isEmpty()) {
@@ -128,16 +164,24 @@ final class AppLibrary {
                 new int[]{0xC2080C0F, 0x7D080C0F}));
         stage.addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
-        panel = new LinearLayout(a);
+        LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(a.dp(70), a.dp(28), a.dp(70), a.dp(22));
+        panel.setPadding(a.dp(70), a.dp(28), a.dp(70), 0);
 
         LinearLayout header = new LinearLayout(a);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        titleView = label("全部应用", 28, 0xF2FFFFFF);
-        header.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView titleView = label("全部应用", 28, 0xF2FFFFFF);
+        header.addView(titleView, new LinearLayout.LayoutParams(-2, -2));
+
+        statusBadge = label("", 13, 0xF2FFFFFF);
+        statusBadge.setPadding(a.dp(12), a.dp(4), a.dp(12), a.dp(4));
+        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(-2, -2);
+        badgeParams.leftMargin = a.dp(14);
+        header.addView(statusBadge, badgeParams);
+
+        header.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
 
         countView = label("", 14, 0xBFFFFFFF);
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, -2);
@@ -145,38 +189,27 @@ final class AppLibrary {
         header.addView(countView, countParams);
 
         showHiddenButton = pillButton("", this::toggleShowHidden);
-        LinearLayout.LayoutParams hiddenParams = new LinearLayout.LayoutParams(-2, a.dp(34));
-        hiddenParams.rightMargin = a.dp(10);
-        header.addView(showHiddenButton, hiddenParams);
+        header.addView(showHiddenButton, new LinearLayout.LayoutParams(-2, a.dp(32)));
 
-        manageButton = pillButton("管理", this::toggleManageMode);
-        header.addView(manageButton, new LinearLayout.LayoutParams(-2, a.dp(34)));
-
-        panel.addView(header, new LinearLayout.LayoutParams(-1, a.dp(44)));
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(-1, a.dp(44));
+        headerParams.bottomMargin = a.dp(6);
+        panel.addView(header, headerParams);
 
         scroll = new ScrollView(a);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setVerticalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(a.dp(18));
-        scroll.setClipChildren(true);
-        scroll.setClipToPadding(true);
+        scroll.setVerticalFadingEdgeEnabled(false);
+        scroll.setClipChildren(false);
+        scroll.setClipToPadding(false);
 
         rows = new LinearLayout(a);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setClipChildren(false);
         rows.setClipToPadding(false);
-        rows.setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10));
+        rows.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(40));
         scroll.addView(rows, new ScrollView.LayoutParams(-1, -2));
 
-        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(-1, 0, 1);
-        scrollParams.topMargin = a.dp(8);
-        panel.addView(scroll, scrollParams);
-
-        footerView = label("", 13, 0xA6FFFFFF);
-        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, a.dp(28));
-        footerParams.topMargin = a.dp(10);
-        panel.addView(footerView, footerParams);
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         stage.addView(panel, new FrameLayout.LayoutParams(-1, -1));
         dialog.setContentView(stage);
@@ -186,43 +219,46 @@ final class AppLibrary {
     }
 
     void close() {
+        cancelOkLongPress();
         backdropRequest++;
         if (dialog != null) {
             dialog.dismiss();
         }
     }
 
+    private void cancelOkLongPress() {
+        mainHandler.removeCallbacks(okLongPressRunnable);
+        okPendingId = null;
+        okLongPressTriggered = false;
+    }
+
     private void handleBack() {
+        cancelOkLongPress();
         if (actionOverlay != null) {
             closeActionOverlay();
             return;
         }
-        if (grabbedId != null) {
-            grabbedId = null;
-            render();
-            return;
-        }
-        if (manageMode) {
-            manageMode = false;
-            showHidden = false;
+        if (state.onBack()) {
+            if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
+                showHidden = false;
+            }
             render();
             return;
         }
         close();
     }
 
-    private void toggleManageMode() {
-        grabbedId = null;
-        manageMode = !manageMode;
-        if (!manageMode) {
-            showHidden = false;
-        }
-        render();
-    }
-
     private void toggleShowHidden() {
-        grabbedId = null;
-        showHidden = !showHidden;
+        cancelOkLongPress();
+        if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
+            state.enterEdit();
+            showHidden = true;
+        } else {
+            if (state.mode == AppLibraryPolicy.MODE_DRAG) {
+                state.dropToEdit();
+            }
+            showHidden = !showHidden;
+        }
         render();
     }
 
@@ -262,22 +298,31 @@ final class AppLibrary {
     }
 
     private void render() {
-        visibleIds = AppLibraryPolicy.mergeOrder(fullOrder, installedIds, hiddenIds, manageMode && showHidden);
+        boolean includeHidden = state.mode != AppLibraryPolicy.MODE_BROWSE && showHidden;
+        visibleIds = AppLibraryPolicy.mergeOrder(fullOrder, installedIds, hiddenIds, includeHidden);
         int hiddenCount = AppLibraryPolicy.countInstalledHidden(installedIds, hiddenIds);
 
-        titleView.setText(manageMode ? "全部应用 · 管理模式" : "全部应用");
-        countView.setText("共 " + visibleIds.size() + " 个应用");
-        manageButton.setText(manageMode ? "完成管理" : "管理");
+        if (state.mode == AppLibraryPolicy.MODE_DRAG) {
+            statusBadge.setVisibility(View.VISIBLE);
+            statusBadge.setText("移动中 · 确定放下");
+            statusBadge.setBackground(WallpaperMaterial.rounded(0x4D90CAF9, a.dp(12)));
+        } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
+            statusBadge.setVisibility(View.VISIBLE);
+            statusBadge.setText("编辑模式");
+            statusBadge.setBackground(WallpaperMaterial.rounded(0x28FFFFFF, a.dp(12)));
+        } else {
+            statusBadge.setVisibility(View.GONE);
+        }
 
-        if (manageMode) {
+        countView.setText("共 " + visibleIds.size() + " 个应用");
+
+        if (AppLibraryPolicy.shouldShowHiddenToggle(state.mode, hiddenCount)) {
             showHiddenButton.setVisibility(View.VISIBLE);
-            showHiddenButton.setText((showHidden ? "隐藏已隐藏" : "显示已隐藏") + " (" + hiddenCount + ")");
-            footerView.setText(grabbedId != null
-                    ? "拖动排序中：方向键直接移动位置  ·  确定 / 返回放下"
-                    : "方向键选择  ·  确定操作（移动 / 隐藏 / 恢复）  ·  返回退出管理");
+            showHiddenButton.setText(includeHidden
+                    ? "收起已隐藏 (" + hiddenCount + ")"
+                    : "已隐藏 (" + hiddenCount + ")");
         } else {
             showHiddenButton.setVisibility(View.GONE);
-            footerView.setText("方向键选择  ·  确定打开  ·  菜单键 / 右上角「管理」排序隐藏  ·  返回退出");
         }
 
         rows.removeAllViews();
@@ -286,12 +331,16 @@ final class AppLibrary {
 
         if (visibleIds.isEmpty()) {
             TextView empty = label(
-                    manageMode ? "当前没有可显示的应用，可开启「显示已隐藏」恢复" : "未发现可打开的应用",
+                    state.mode != AppLibraryPolicy.MODE_BROWSE
+                            ? "当前没有可显示的应用，可点右上角「已隐藏」恢复"
+                            : "未发现可打开的应用",
                     16, 0xBFFFFFFF);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(0, a.dp(80), 0, 0);
             rows.addView(empty, new LinearLayout.LayoutParams(-1, -2));
-            manageButton.requestFocus();
+            if (showHiddenButton.getVisibility() == View.VISIBLE) {
+                showHiddenButton.requestFocus();
+            }
             return;
         }
 
@@ -300,8 +349,8 @@ final class AppLibrary {
             int found = visibleIds.indexOf(focusedId);
             if (found >= 0) focusIndex = found;
         }
-        if (grabbedId != null) {
-            int grabbedIndex = visibleIds.indexOf(grabbedId);
+        if (state.grabbedId != null) {
+            int grabbedIndex = visibleIds.indexOf(state.grabbedId);
             if (grabbedIndex >= 0) focusIndex = grabbedIndex;
         }
         cards.get(focusIndex).requestFocus();
@@ -316,7 +365,7 @@ final class AppLibrary {
             row.setClipToPadding(false);
             for (int c = 0; c < COLUMNS; c++) {
                 int index = r * COLUMNS + c;
-                LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, a.dp(116), 1);
+                LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, a.dp(120), 1);
                 if (c < COLUMNS - 1) cell.rightMargin = a.dp(16);
                 if (index < visibleIds.size()) {
                     View card = createCard(visibleIds.get(index));
@@ -331,18 +380,12 @@ final class AppLibrary {
             rows.addView(row, rowParams);
         }
 
-        int topHeaderTarget = manageMode && showHiddenButton.getVisibility() == View.VISIBLE
-                ? showHiddenButton.getId()
-                : manageButton.getId();
-        if (!cards.isEmpty()) {
-            manageButton.setNextFocusDownId(cards.get(0).getId());
+        boolean hasHiddenPill = showHiddenButton.getVisibility() == View.VISIBLE;
+        if (!cards.isEmpty() && hasHiddenPill) {
             showHiddenButton.setNextFocusDownId(cards.get(0).getId());
+            showHiddenButton.setNextFocusLeftId(showHiddenButton.getId());
+            showHiddenButton.setNextFocusRightId(showHiddenButton.getId());
         }
-        manageButton.setNextFocusLeftId(showHiddenButton.getVisibility() == View.VISIBLE
-                ? showHiddenButton.getId() : manageButton.getId());
-        manageButton.setNextFocusRightId(manageButton.getId());
-        showHiddenButton.setNextFocusRightId(manageButton.getId());
-        showHiddenButton.setNextFocusLeftId(showHiddenButton.getId());
 
         for (int i = 0; i < cards.size(); i++) {
             View v = cards.get(i);
@@ -354,14 +397,20 @@ final class AppLibrary {
             int down = r + 1 < totalRows ? Math.min(cards.size() - 1, (r + 1) * COLUMNS + c) : i;
             v.setNextFocusLeftId(cards.get(left).getId());
             v.setNextFocusRightId(cards.get(right).getId());
-            v.setNextFocusUpId(up >= 0 ? cards.get(up).getId() : (grabbedId != null ? v.getId() : topHeaderTarget));
+            if (up >= 0) {
+                v.setNextFocusUpId(cards.get(up).getId());
+            } else if (state.mode != AppLibraryPolicy.MODE_DRAG && hasHiddenPill) {
+                v.setNextFocusUpId(showHiddenButton.getId());
+            } else {
+                v.setNextFocusUpId(v.getId());
+            }
             v.setNextFocusDownId(cards.get(down).getId());
         }
     }
 
     private View createCard(String id) {
         boolean isHidden = hiddenIds.contains(id);
-        boolean isGrabbed = id.equals(grabbedId);
+        boolean isGrabbed = state.mode == AppLibraryPolicy.MODE_DRAG && id.equals(state.grabbedId);
 
         LinearLayout card = new LinearLayout(a);
         card.setId(View.generateViewId());
@@ -378,7 +427,7 @@ final class AppLibrary {
         icon.setImageDrawable(loadIcon(id));
         icon.setBackground(WallpaperMaterial.rounded(0x18FFFFFF, a.dp(12)));
         icon.setClipToOutline(true);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(a.dp(50), a.dp(50));
         iconParams.bottomMargin = a.dp(10);
         card.addView(icon, iconParams);
 
@@ -397,28 +446,69 @@ final class AppLibrary {
         decorateCard(card, name, false, false, isGrabbed);
 
         card.setOnFocusChangeListener((v, focus) -> {
-            if (focus) focusedId = id;
+            if (focus) {
+                focusedId = id;
+            } else if (id.equals(okPendingId)) {
+                cancelOkLongPress();
+            }
             decorateCard(card, name, focus, true, isGrabbed);
             if (focus) ensureVisible(card);
         });
         card.setOnClickListener(v -> {
-            if (grabbedId != null) {
-                grabbedId = null;
+            if (state.mode == AppLibraryPolicy.MODE_DRAG) {
+                state.dropToEdit();
+                focusedId = id;
                 render();
-            } else if (manageMode) {
-                showCardActions(id);
+            } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
+                state.enterDrag(id);
+                focusedId = id;
+                render();
             } else {
                 close();
                 a.open(id);
             }
         });
         card.setOnKeyListener((v, keyCode, event) -> {
-            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
-                    && event.getRepeatCount() > 0) {
-                return true;
+            int action = event.getAction();
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() > 0) return true;
+                    okPendingId = id;
+                    okLongPressTriggered = false;
+                    if (state.mode != AppLibraryPolicy.MODE_DRAG) {
+                        mainHandler.removeCallbacks(okLongPressRunnable);
+                        long timeout = ViewConfiguration.getLongPressTimeout();
+                        mainHandler.postDelayed(okLongPressRunnable, timeout > 0 ? timeout : DEFAULT_LONG_PRESS_MS);
+                    }
+                    return true;
+                }
+                if (action == KeyEvent.ACTION_UP) {
+                    mainHandler.removeCallbacks(okLongPressRunnable);
+                    if (event.isCanceled() || okLongPressTriggered) {
+                        okPendingId = null;
+                        okLongPressTriggered = false;
+                        return true;
+                    }
+                    String targetId = okPendingId != null ? okPendingId : id;
+                    okPendingId = null;
+                    okLongPressTriggered = false;
+                    if (state.mode == AppLibraryPolicy.MODE_DRAG) {
+                        state.dropToEdit();
+                        focusedId = targetId;
+                        render();
+                    } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
+                        state.enterDrag(targetId);
+                        focusedId = targetId;
+                        render();
+                    } else {
+                        close();
+                        a.open(targetId);
+                    }
+                    return true;
+                }
+                return false;
             }
-            if (grabbedId != null && grabbedId.equals(id)) {
+            if (action == KeyEvent.ACTION_DOWN && state.mode == AppLibraryPolicy.MODE_DRAG && id.equals(state.grabbedId)) {
                 int delta = 0;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) delta = -1;
                 else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) delta = 1;
@@ -456,10 +546,10 @@ final class AppLibrary {
     }
 
     private void showCardActions(String id) {
+        cancelOkLongPress();
         if (actionOverlay != null) closeActionOverlay();
         focusedId = id;
         boolean isHidden = hiddenIds.contains(id);
-        int index = visibleIds.indexOf(id);
 
         actionOverlay = new LinearLayout(a);
         actionOverlay.setOrientation(LinearLayout.VERTICAL);
@@ -479,34 +569,28 @@ final class AppLibrary {
         sheet.addView(heading, new LinearLayout.LayoutParams(-1, -2));
 
         List<View> buttons = new ArrayList<>();
-        buttons.add(sheetButton("拖动排序（方向键直接移动）", () -> {
-            closeActionOverlay();
-            grabbedId = id;
-            render();
-        }));
-        if (index > 0) {
-            buttons.add(sheetButton("前移一位", () -> {
-                closeActionOverlay();
-                moveInVisibleOrder(id, -1);
-            }));
-        }
-        if (index >= 0 && index < visibleIds.size() - 1) {
-            buttons.add(sheetButton("后移一位", () -> {
-                closeActionOverlay();
-                moveInVisibleOrder(id, 1);
-            }));
-        }
         buttons.add(sheetButton(isHidden ? "恢复显示" : "隐藏应用", () -> {
             closeActionOverlay();
             hiddenIds = AppLibraryPolicy.toggleHidden(hiddenIds, id);
             saveState();
             render();
         }));
+        if (AppLibraryPolicy.canUninstall(id, a.getPackageName())) {
+            buttons.add(sheetButton("卸载应用", () -> {
+                closeActionOverlay();
+                Intent deleteIntent = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + id));
+                try {
+                    a.startActivity(deleteIntent);
+                } catch (RuntimeException unavailable) {
+                    a.message("无法启动卸载界面");
+                }
+            }));
+        }
         buttons.add(sheetButton("取消", this::closeActionOverlay));
 
         for (int i = 0; i < buttons.size(); i++) {
             View b = buttons.get(i);
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(a.dp(320), a.dp(44));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(a.dp(300), a.dp(44));
             if (i < buttons.size() - 1) bp.bottomMargin = a.dp(6);
             sheet.addView(b, bp);
             b.setNextFocusUpId(buttons.get(Math.max(0, i - 1)).getId());
@@ -527,8 +611,8 @@ final class AppLibrary {
                 cards.get(idx).requestFocus();
             } else if (!cards.isEmpty()) {
                 cards.get(0).requestFocus();
-            } else {
-                manageButton.requestFocus();
+            } else if (showHiddenButton.getVisibility() == View.VISIBLE) {
+                showHiddenButton.requestFocus();
             }
         }
     }
@@ -551,16 +635,16 @@ final class AppLibrary {
     }
 
     private TextView pillButton(String text, Runnable action) {
-        TextView v = label(text, 14, 0xEBFFFFFF);
+        TextView v = label(text, 13, 0xEBFFFFFF);
         v.setId(View.generateViewId());
         v.setGravity(Gravity.CENTER);
-        v.setPadding(a.dp(16), 0, a.dp(16), 0);
+        v.setPadding(a.dp(14), 0, a.dp(14), 0);
         v.setFocusable(true);
         v.setFocusableInTouchMode(true);
         v.setClickable(true);
-        v.setBackground(WallpaperMaterial.rounded(0x28FFFFFF, a.dp(17)));
+        v.setBackground(WallpaperMaterial.rounded(0x24FFFFFF, a.dp(16)));
         v.setOnFocusChangeListener((view, focus) -> {
-            v.setBackground(WallpaperMaterial.rounded(focus ? 0xF5F5F4EF : 0x28FFFFFF, a.dp(17)));
+            v.setBackground(WallpaperMaterial.rounded(focus ? 0xF5F5F4EF : 0x24FFFFFF, a.dp(16)));
             v.setTextColor(focus ? 0xFF202321 : 0xEBFFFFFF);
         });
         v.setOnClickListener(view -> action.run());

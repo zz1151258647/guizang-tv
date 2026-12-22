@@ -6,9 +6,55 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Pure ordering, hiding, and merge rules for the 5-column AppLibrary grid. */
+/** Pure ordering, hiding, uninstall eligibility, and 3-state mode rules for AppLibrary. */
 final class AppLibraryPolicy {
+    static final int MODE_BROWSE = 0;
+    static final int MODE_EDIT = 1;
+    static final int MODE_DRAG = 2;
+
     private AppLibraryPolicy() { }
+
+    static final class ModeState {
+        int mode = MODE_BROWSE;
+        String grabbedId;
+
+        void enterEdit() {
+            mode = MODE_EDIT;
+            grabbedId = null;
+        }
+
+        void enterDrag(String id) {
+            if (id == null || id.isEmpty()) return;
+            mode = MODE_DRAG;
+            grabbedId = id;
+        }
+
+        void dropToEdit() {
+            mode = MODE_EDIT;
+            grabbedId = null;
+        }
+
+        boolean onBack() {
+            if (mode == MODE_DRAG) {
+                dropToEdit();
+                return true;
+            }
+            if (mode == MODE_EDIT) {
+                mode = MODE_BROWSE;
+                grabbedId = null;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    static boolean shouldShowHiddenToggle(int mode, int hiddenCount) {
+        return mode != MODE_BROWSE || hiddenCount > 0;
+    }
+
+    static boolean canUninstall(String id, String selfPackage) {
+        return id != null && !id.isEmpty() && !id.startsWith("hdmi:") && !id.equals(selfPackage);
+    }
 
     static List<String> mergeOrder(
             List<String> savedOrder,
