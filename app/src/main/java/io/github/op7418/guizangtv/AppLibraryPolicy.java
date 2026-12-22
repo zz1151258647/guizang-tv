@@ -12,7 +12,79 @@ final class AppLibraryPolicy {
     static final int MODE_EDIT = 1;
     static final int MODE_DRAG = 2;
 
+    static final int OK_PASS_THROUGH = 0;
+    static final int OK_CONSUME = 1;
+    static final int OK_START_TIMER = 2;
+    static final int OK_LONG_PRESS_TRIGGER = 3;
+    static final int OK_SHORT_PRESS = 4;
+
     private AppLibraryPolicy() { }
+
+    static final class OkKeyState {
+        boolean tracking;
+        int keyCode;
+        boolean longPressConsumed;
+
+        int onDown(int code, int repeatCount) {
+            if (longPressConsumed && code == keyCode) {
+                return OK_CONSUME;
+            }
+            if (repeatCount > 0) {
+                return tracking && code == keyCode ? OK_CONSUME : OK_PASS_THROUGH;
+            }
+            tracking = true;
+            keyCode = code;
+            longPressConsumed = false;
+            return OK_START_TIMER;
+        }
+
+        int onLongPressTimeout() {
+            if (!tracking || longPressConsumed) {
+                return OK_PASS_THROUGH;
+            }
+            longPressConsumed = true;
+            return OK_LONG_PRESS_TRIGGER;
+        }
+
+        int onUp(int code, boolean canceled) {
+            if (!tracking || code != keyCode) {
+                return OK_PASS_THROUGH;
+            }
+            boolean wasLongPress = longPressConsumed;
+            tracking = false;
+            longPressConsumed = false;
+            keyCode = 0;
+            if (canceled || wasLongPress) {
+                return OK_CONSUME;
+            }
+            return OK_SHORT_PRESS;
+        }
+
+        void reset() {
+            tracking = false;
+            longPressConsumed = false;
+            keyCode = 0;
+        }
+    }
+
+    static boolean canMoveLeft(int index) {
+        return index > 0;
+    }
+
+    static boolean canMoveRight(int index, int size) {
+        return index >= 0 && index < size - 1;
+    }
+
+    static boolean canMoveUp(int index, int columns) {
+        return columns > 0 && index >= columns;
+    }
+
+    static boolean canMoveDown(int index, int size, int columns) {
+        if (columns <= 0 || index < 0 || index >= size) return false;
+        int row = index / columns;
+        int lastRow = (size - 1) / columns;
+        return row < lastRow;
+    }
 
     static final class ModeState {
         int mode = MODE_BROWSE;

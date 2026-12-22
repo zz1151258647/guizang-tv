@@ -85,4 +85,47 @@ public class AppLibraryPolicyTest {
         assertFalse(AppLibraryPolicy.isCallbackValid(true, 4, 3));
         assertFalse(AppLibraryPolicy.isCallbackValid(false, 3, 3));
     }
+
+    @Test public void okKeyStateSwallowsLongPressReleaseAcrossGridRebuild() {
+        AppLibraryPolicy.OkKeyState ok = new AppLibraryPolicy.OkKeyState();
+        AppLibraryPolicy.ModeState mode = new AppLibraryPolicy.ModeState();
+
+        // Browse: long-press OK -> enters Drag -> ACTION_UP must be consumed and stay in Drag
+        assertEquals(AppLibraryPolicy.OK_START_TIMER, ok.onDown(23, 0));
+        assertEquals(AppLibraryPolicy.OK_CONSUME, ok.onDown(23, 1));
+        assertEquals(AppLibraryPolicy.OK_LONG_PRESS_TRIGGER, ok.onLongPressTimeout());
+        mode.enterDrag("com.gitv.dvb.live");
+        assertEquals(AppLibraryPolicy.MODE_DRAG, mode.mode);
+
+        // Even after rebuildGrid() happens, releasing OK must return OK_CONSUME (not OK_SHORT_PRESS)
+        assertEquals(AppLibraryPolicy.OK_CONSUME, ok.onUp(23, false));
+        assertEquals(AppLibraryPolicy.MODE_DRAG, mode.mode);
+
+        // Next short press drops to Edit
+        assertEquals(AppLibraryPolicy.OK_START_TIMER, ok.onDown(23, 0));
+        assertEquals(AppLibraryPolicy.OK_SHORT_PRESS, ok.onUp(23, false));
+        mode.dropToEdit();
+        assertEquals(AppLibraryPolicy.MODE_EDIT, mode.mode);
+
+        // Edit: long-press OK -> opens menu -> releasing OK must be consumed without clicking menu
+        assertEquals(AppLibraryPolicy.OK_START_TIMER, ok.onDown(66, 0));
+        assertEquals(AppLibraryPolicy.OK_LONG_PRESS_TRIGGER, ok.onLongPressTimeout());
+        assertEquals(AppLibraryPolicy.OK_CONSUME, ok.onUp(66, false));
+    }
+
+    @Test public void dragBoundaryArrowsMatchGridDimensions() {
+        // 12 items, 5 columns: row 0 (0..4), row 1 (5..9), row 2 (10..11)
+        assertFalse(AppLibraryPolicy.canMoveLeft(0));
+        assertFalse(AppLibraryPolicy.canMoveUp(0, 5));
+        assertTrue(AppLibraryPolicy.canMoveRight(0, 12));
+        assertTrue(AppLibraryPolicy.canMoveDown(0, 12, 5));
+
+        assertTrue(AppLibraryPolicy.canMoveUp(9, 5));
+        assertTrue(AppLibraryPolicy.canMoveDown(9, 12, 5)); // row 1 -> last row 2
+
+        assertTrue(AppLibraryPolicy.canMoveLeft(11));
+        assertFalse(AppLibraryPolicy.canMoveRight(11, 12));
+        assertTrue(AppLibraryPolicy.canMoveUp(11, 5));
+        assertFalse(AppLibraryPolicy.canMoveDown(11, 12, 5));
+    }
 }

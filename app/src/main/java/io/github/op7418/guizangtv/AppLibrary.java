@@ -1,10 +1,16 @@
 package io.github.op7418.guizangtv;
 
+import android.animation.Animator;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -22,6 +28,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -46,6 +53,7 @@ final class AppLibrary {
     private final FrameHomeActivity a;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AppLibraryPolicy.ModeState state = new AppLibraryPolicy.ModeState();
+    private final AppLibraryPolicy.OkKeyState okKeyState = new AppLibraryPolicy.OkKeyState();
 
     private Dialog dialog;
     private FrameLayout stage;
@@ -62,22 +70,24 @@ final class AppLibrary {
     private Runnable pendingEnsureVisible;
     private boolean showHidden;
     private String focusedId;
-    private String okPendingId;
-    private int okPendingGeneration;
-    private boolean okLongPressTriggered;
+    private String okTargetId;
+    private int okScheduledGeneration;
     private List<String> installedIds = new ArrayList<>();
     private List<String> fullOrder = new ArrayList<>();
     private Set<String> hiddenIds = new LinkedHashSet<>();
     private List<String> visibleIds = new ArrayList<>();
     private final List<View> cards = new ArrayList<>();
+    private final List<Animator> jiggleAnimators = new ArrayList<>();
 
     private final Runnable okLongPressRunnable = () -> {
-        if (!AppLibraryPolicy.isCallbackValid(showing(), renderGeneration, okPendingGeneration)
-                || actionOverlay != null || okPendingId == null) {
+        if (!AppLibraryPolicy.isCallbackValid(showing(), renderGeneration, okScheduledGeneration)
+                || actionOverlay != null || okTargetId == null) {
             return;
         }
-        okLongPressTriggered = true;
-        String targetId = okPendingId;
+        if (okKeyState.onLongPressTimeout() != AppLibraryPolicy.OK_LONG_PRESS_TRIGGER) {
+            return;
+        }
+        String targetId = okTargetId;
         if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
             state.enterDrag(targetId);
             focusedId = targetId;
@@ -101,7 +111,7 @@ final class AppLibrary {
         state.grabbedId = null;
         showHidden = false;
         focusedId = null;
-        cancelOkLongPress();
+        cancelOkTimerAndReset();
         loadData();
 
         dialog = new Dialog(a) {
@@ -112,10 +122,10 @@ final class AppLibrary {
 
             @Override
             public boolean dispatchKeyEvent(KeyEvent event) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN
-                        && event.getRepeatCount() == 0
-                        && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
-                    cancelOkLongPress();
+                int keyCode = event.getKeyCode();
+                int action = event.getAction();
+                if (keyCode == KeyEvent.KEYCODE_MENU && action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    cancelOkTimerAndReset();
                     if (actionOverlay != null) {
                         closeActionOverlay();
                     } else if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
@@ -135,6 +145,38 @@ final class AppLibrary {
                     }
                     return true;
                 }
+
+                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                    boolean cardFocused = actionOverlay == null && isAnyCardFocused();
+                    if (action == KeyEvent.ACTION_DOWN) {
+                        if (!cardFocused) {
+                            return okKeyState.longPressConsumed || super.dispatchKeyEvent(event);
+                        }
+                        int decision = okKeyState.onDown(keyCode, event.getRepeatCount());
+                        if (decision == AppLibraryPolicy.OK_START_TIMER) {
+                            okTargetId = focusedId;
+                            okScheduledGeneration = renderGeneration;
+                            mainHandler.removeCallbacks(okLongPressRunnable);
+                            if (state.mode != AppLibraryPolicy.MODE_DRAG) {
+                                long timeout = ViewConfiguration.getLongPressTimeout();
+                                mainHandler.postDelayed(okLongPressRunnable, timeout > 0 ? timeout : DEFAULT_LONG_PRESS_MS);
+                            }
+                        }
+                        return true;
+                    }
+                    if (action == KeyEvent.ACTION_UP) {
+                        if (okKeyState.tracking && okKeyState.keyCode == keyCode) {
+                            mainHandler.removeCallbacks(okLongPressRunnable);
+                            int decision = okKeyState.onUp(keyCode, event.isCanceled());
+                            String targetId = okTargetId != null ? okTargetId : focusedId;
+                            okTargetId = null;
+                            if (decision == AppLibraryPolicy.OK_SHORT_PRESS && actionOverlay == null && targetId != null) {
+                                handleOkShortPress(targetId);
+                            }
+                            return true;
+                        }
+                    }
+                }
                 return super.dispatchKeyEvent(event);
             }
         };
@@ -142,6 +184,8 @@ final class AppLibrary {
         dialog.setOnDismissListener(d -> {
             renderGeneration++;
             cancelPendingCallbacks();
+            cancelOkTimerAndReset();
+            cancelJiggleAnimators();
             state.mode = AppLibraryPolicy.MODE_BROWSE;
             state.grabbedId = null;
             showHidden = false;
@@ -223,7 +267,11 @@ final class AppLibrary {
         stage.addView(panel, new FrameLayout.LayoutParams(-1, -1));
         stage.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { }
-            @Override public void onViewDetachedFromWindow(View v) { cancelPendingCallbacks(); }
+            @Override public void onViewDetachedFromWindow(View v) {
+                cancelPendingCallbacks();
+                cancelOkTimerAndReset();
+                cancelJiggleAnimators();
+            }
         });
         dialog.setContentView(stage);
         loadBackdrop(a.wallpaperDrawable());
@@ -234,15 +282,44 @@ final class AppLibrary {
     void close() {
         renderGeneration++;
         cancelPendingCallbacks();
+        cancelOkTimerAndReset();
+        cancelJiggleAnimators();
         backdropRequest++;
         if (dialog != null) {
             dialog.dismiss();
         }
     }
 
+    private void handleOkShortPress(String targetId) {
+        if (state.mode == AppLibraryPolicy.MODE_DRAG) {
+            state.dropToEdit();
+            focusedId = targetId;
+            render();
+        } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
+            state.enterDrag(targetId);
+            focusedId = targetId;
+            render();
+        } else {
+            close();
+            a.open(targetId);
+        }
+    }
+
+    private boolean isAnyCardFocused() {
+        if (dialog == null) return false;
+        View current = dialog.getCurrentFocus();
+        return current != null && cards.contains(current);
+    }
+
     private void cancelPendingCallbacks() {
-        cancelOkLongPress();
         cancelEnsureVisible();
+        mainHandler.removeCallbacks(okLongPressRunnable);
+    }
+
+    private void cancelOkTimerAndReset() {
+        mainHandler.removeCallbacks(okLongPressRunnable);
+        okKeyState.reset();
+        okTargetId = null;
     }
 
     private void cancelEnsureVisible() {
@@ -252,14 +329,14 @@ final class AppLibrary {
         pendingEnsureVisible = null;
     }
 
-    private void cancelOkLongPress() {
-        mainHandler.removeCallbacks(okLongPressRunnable);
-        okPendingId = null;
-        okLongPressTriggered = false;
+    private void cancelJiggleAnimators() {
+        for (Animator animator : jiggleAnimators) {
+            animator.cancel();
+        }
+        jiggleAnimators.clear();
     }
 
     private void handleBack() {
-        cancelOkLongPress();
         if (actionOverlay != null) {
             closeActionOverlay();
             return;
@@ -275,7 +352,7 @@ final class AppLibrary {
     }
 
     private void toggleShowHidden() {
-        cancelOkLongPress();
+        cancelOkTimerAndReset();
         if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
             state.enterEdit();
             showHidden = true;
@@ -326,11 +403,10 @@ final class AppLibrary {
     private void render() {
         renderGeneration++;
         cancelEnsureVisible();
-        if (!okLongPressTriggered) {
-            cancelOkLongPress();
-        }
+        cancelJiggleAnimators();
         for (View c : cards) {
             c.animate().cancel();
+            c.setRotation(0f);
         }
         boolean includeHidden = state.mode != AppLibraryPolicy.MODE_BROWSE && showHidden;
         visibleIds = AppLibraryPolicy.mergeOrder(fullOrder, installedIds, hiddenIds, includeHidden);
@@ -402,7 +478,7 @@ final class AppLibrary {
                 LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, a.dp(120), 1);
                 if (c < COLUMNS - 1) cell.rightMargin = a.dp(16);
                 if (index < visibleIds.size()) {
-                    View card = createCard(visibleIds.get(index));
+                    View card = createCard(visibleIds.get(index), index);
                     row.addView(card, cell);
                     cards.add(card);
                 } else {
@@ -442,19 +518,21 @@ final class AppLibrary {
         }
     }
 
-    private View createCard(String id) {
+    private View createCard(String id, int index) {
         boolean isHidden = hiddenIds.contains(id);
         boolean isGrabbed = state.mode == AppLibraryPolicy.MODE_DRAG && id.equals(state.grabbedId);
 
-        LinearLayout card = new LinearLayout(a);
+        FrameLayout card = new FrameLayout(a);
         card.setId(View.generateViewId());
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(10));
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
         card.setClickable(true);
         card.setAlpha(isHidden && !isGrabbed ? 0.52f : 1.0f);
+
+        LinearLayout inner = new LinearLayout(a);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setGravity(Gravity.CENTER);
+        inner.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(10));
 
         ImageView icon = new ImageView(a);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -463,87 +541,53 @@ final class AppLibrary {
         icon.setClipToOutline(true);
         LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(a.dp(50), a.dp(50));
         iconParams.bottomMargin = a.dp(10);
-        card.addView(icon, iconParams);
+        inner.addView(icon, iconParams);
 
         String display = a.items.name(id);
-        if (isGrabbed) display = "⇄ " + display;
-        else if (isHidden) display = display + "（已隐藏）";
+        if (isHidden && !isGrabbed) display = display + "（已隐藏）";
 
         TextView name = label(display, 14, 0xEBFFFFFF);
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        inner.addView(name, new LinearLayout.LayoutParams(-1, -2));
+
+        card.addView(inner, new FrameLayout.LayoutParams(-1, -1));
+
+        if (isGrabbed) {
+            DragArrowsView arrows = new DragArrowsView(
+                    a,
+                    AppLibraryPolicy.canMoveUp(index, COLUMNS),
+                    AppLibraryPolicy.canMoveDown(index, visibleIds.size(), COLUMNS),
+                    AppLibraryPolicy.canMoveLeft(index),
+                    AppLibraryPolicy.canMoveRight(index, visibleIds.size()));
+            card.addView(arrows, new FrameLayout.LayoutParams(-1, -1));
+        }
 
         card.setContentDescription(display);
         decorateCard(card, name, false, false, isGrabbed);
 
+        if (state.mode == AppLibraryPolicy.MODE_EDIT && ValueAnimator.areAnimatorsEnabled()) {
+            startJiggle(card, index);
+        }
+
         card.setOnFocusChangeListener((v, focus) -> {
             if (focus) {
                 focusedId = id;
-            } else if (id.equals(okPendingId)) {
-                cancelOkLongPress();
+                ensureVisible(card);
             }
             decorateCard(card, name, focus, true, isGrabbed);
-            if (focus) ensureVisible(card);
         });
         card.setOnClickListener(v -> {
-            if (state.mode == AppLibraryPolicy.MODE_DRAG) {
-                state.dropToEdit();
-                focusedId = id;
-                render();
-            } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
-                state.enterDrag(id);
-                focusedId = id;
-                render();
-            } else {
-                close();
-                a.open(id);
+            if (!okKeyState.longPressConsumed) {
+                handleOkShortPress(id);
             }
         });
         card.setOnKeyListener((v, keyCode, event) -> {
-            int action = event.getAction();
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-                if (action == KeyEvent.ACTION_DOWN) {
-                    if (event.getRepeatCount() > 0) return true;
-                    okPendingId = id;
-                    okPendingGeneration = renderGeneration;
-                    okLongPressTriggered = false;
-                    if (state.mode != AppLibraryPolicy.MODE_DRAG) {
-                        mainHandler.removeCallbacks(okLongPressRunnable);
-                        long timeout = ViewConfiguration.getLongPressTimeout();
-                        mainHandler.postDelayed(okLongPressRunnable, timeout > 0 ? timeout : DEFAULT_LONG_PRESS_MS);
-                    }
-                    return true;
-                }
-                if (action == KeyEvent.ACTION_UP) {
-                    mainHandler.removeCallbacks(okLongPressRunnable);
-                    if (event.isCanceled() || okLongPressTriggered) {
-                        okPendingId = null;
-                        okLongPressTriggered = false;
-                        return true;
-                    }
-                    String targetId = okPendingId != null ? okPendingId : id;
-                    okPendingId = null;
-                    okLongPressTriggered = false;
-                    if (state.mode == AppLibraryPolicy.MODE_DRAG) {
-                        state.dropToEdit();
-                        focusedId = targetId;
-                        render();
-                    } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
-                        state.enterDrag(targetId);
-                        focusedId = targetId;
-                        render();
-                    } else {
-                        close();
-                        a.open(targetId);
-                    }
-                    return true;
-                }
-                return false;
-            }
-            if (action == KeyEvent.ACTION_DOWN && state.mode == AppLibraryPolicy.MODE_DRAG && id.equals(state.grabbedId)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN
+                    && state.mode == AppLibraryPolicy.MODE_DRAG
+                    && id.equals(state.grabbedId)) {
                 int delta = 0;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) delta = -1;
                 else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) delta = 1;
@@ -557,6 +601,19 @@ final class AppLibrary {
             return false;
         });
         return card;
+    }
+
+    private void startJiggle(View card, int index) {
+        float startAngle = (index % 2 == 0) ? -1.2f : 1.2f;
+        card.setRotation(startAngle);
+        ObjectAnimator animator = ObjectAnimator.ofFloat(card, View.ROTATION, startAngle, -startAngle);
+        animator.setDuration(155);
+        animator.setStartDelay((index % COLUMNS) * 35L);
+        animator.setRepeatCount(ValueAnimator.INFINITE);
+        animator.setRepeatMode(ValueAnimator.REVERSE);
+        animator.setInterpolator(new LinearInterpolator());
+        animator.start();
+        jiggleAnimators.add(animator);
     }
 
     private void moveInVisibleOrder(String id, int delta) {
@@ -581,7 +638,6 @@ final class AppLibrary {
     }
 
     private void showCardActions(String id) {
-        cancelOkLongPress();
         if (actionOverlay != null) closeActionOverlay();
         focusedId = id;
         boolean isHidden = hiddenIds.contains(id);
@@ -686,15 +742,23 @@ final class AppLibrary {
         return v;
     }
 
-    private void decorateCard(LinearLayout card, TextView name, boolean focus, boolean animate, boolean grabbed) {
-        int bgColor;
+    private void decorateCard(View card, TextView name, boolean focus, boolean animate, boolean grabbed) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(a.dp(16));
         if (grabbed) {
-            bgColor = focus ? 0xFFE3F2FD : 0x6690CAF9;
+            bg.setColor(0xCC1E3A5F);
+            bg.setStroke(a.dp(2), 0xFF90CAF9);
+            name.setTextColor(0xFFFFFFFF);
+        } else if (state.mode == AppLibraryPolicy.MODE_EDIT) {
+            bg.setColor(focus ? 0xF5F5F4EF : 0x24FFFFFF);
+            bg.setStroke(a.dp(1.5f), focus ? 0xFFFFFFFF : 0x88FFFFFF, a.dp(6), a.dp(4));
+            name.setTextColor(focus ? 0xFF202321 : 0xEBFFFFFF);
         } else {
-            bgColor = focus ? 0xF5F5F4EF : 0x24FFFFFF;
+            bg.setColor(focus ? 0xF5F5F4EF : 0x24FFFFFF);
+            name.setTextColor(focus ? 0xFF202321 : 0xEBFFFFFF);
         }
-        card.setBackground(WallpaperMaterial.rounded(bgColor, a.dp(16)));
-        name.setTextColor(focus ? 0xFF202321 : 0xEBFFFFFF);
+        card.setBackground(bg);
+
         float scale = (focus || grabbed) ? 1.06f : 1.0f;
         card.animate().cancel();
         if (animate) {
@@ -771,5 +835,53 @@ final class AppLibrary {
                 : Typeface.create("sans-serif-light", Typeface.NORMAL));
         v.setIncludeFontPadding(false);
         return v;
+    }
+
+    /** Crisp vector 4-way edge arrows for the currently grabbed card in Drag mode. */
+    private final class DragArrowsView extends View {
+        private final boolean up;
+        private final boolean down;
+        private final boolean left;
+        private final boolean right;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        DragArrowsView(Context context, boolean up, boolean down, boolean left, boolean right) {
+            super(context);
+            this.up = up;
+            this.down = down;
+            this.left = left;
+            this.right = right;
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float halfBase = a.dp(4.5f);
+            float tipLen = a.dp(5f);
+            float inset = a.dp(4.5f);
+            float cx = w / 2f;
+            float cy = h / 2f;
+
+            drawTriangle(canvas, up, cx, inset, cx - halfBase, inset + tipLen, cx + halfBase, inset + tipLen);
+            drawTriangle(canvas, down, cx, h - inset, cx - halfBase, h - inset - tipLen, cx + halfBase, h - inset - tipLen);
+            drawTriangle(canvas, left, inset, cy, inset + tipLen, cy - halfBase, inset + tipLen, cy + halfBase);
+            drawTriangle(canvas, right, w - inset, cy, w - inset - tipLen, cy - halfBase, w - inset - tipLen, cy + halfBase);
+        }
+
+        private void drawTriangle(Canvas canvas, boolean enabled, float x1, float y1, float x2, float y2, float x3, float y3) {
+            paint.setColor(enabled ? 0xF2FFFFFF : 0x33FFFFFF);
+            path.reset();
+            path.moveTo(x1, y1);
+            path.lineTo(x2, y2);
+            path.lineTo(x3, y3);
+            path.close();
+            canvas.drawPath(path, paint);
+        }
     }
 }
