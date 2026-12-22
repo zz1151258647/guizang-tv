@@ -12,7 +12,23 @@ import java.util.Set;
 
 /** Safe, non-root settings helpers for Accessibility guard and BootStart recovery. */
 final class SystemSetupHelper {
+    private static final String PREFS = "system-setup";
+    private static final String KEY_AUTO_HEAL = "auto_heal";
+
     private SystemSetupHelper() { }
+
+    static boolean shouldAutoHeal(boolean autoHealEnabled, boolean featureEnabled, boolean hasPermission) {
+        return autoHealEnabled && featureEnabled && hasPermission;
+    }
+
+    static boolean isAutoHealEnabled(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_HEAL, true);
+    }
+
+    static boolean setAutoHealEnabled(Context context, boolean enabled) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_AUTO_HEAL, enabled).commit();
+    }
 
     static String normalizeComponent(String component) {
         if (component == null) return "";
@@ -141,14 +157,17 @@ final class SystemSetupHelper {
     }
 
     static void healIfNeeded(Context context) {
-        if (HomeGuardService.isGuardEnabled(context)
-                && !HomeGuardService.isServiceEnabled(context)
-                && hasWriteSecureSettings(context)) {
+        boolean autoHeal = isAutoHealEnabled(context);
+        if (shouldAutoHeal(
+                autoHeal,
+                HomeGuardService.isGuardEnabled(context) && !HomeGuardService.isServiceEnabled(context),
+                hasWriteSecureSettings(context))) {
             enableAccessibilityGuard(context);
         }
-        if (XiaomiControls.bootStartSupported()
-                && BootStart.enabled(context)
-                && hasWriteSettings(context)) {
+        if (shouldAutoHeal(
+                autoHeal,
+                XiaomiControls.bootStartSupported() && BootStart.enabled(context),
+                hasWriteSettings(context))) {
             String current = Settings.System.getString(context.getContentResolver(), "start_3rd_app");
             if (!context.getPackageName().equals(current)) {
                 try {

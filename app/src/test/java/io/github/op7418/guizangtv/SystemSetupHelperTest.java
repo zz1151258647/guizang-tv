@@ -29,4 +29,11 @@ public class SystemSetupHelperTest {
                 XIAOAI + ":io.github.op7418.guizangtv/.HomeGuardService", TARGET));
         assertEquals("", SystemSetupHelper.removeAccessibilityService(TARGET, TARGET));
     }
+
+    @Test public void autoHealRespectsToggleFeatureAndPermission() {
+        assertTrue(SystemSetupHelper.shouldAutoHeal(true, true, true));
+        assertFalse(SystemSetupHelper.shouldAutoHeal(false, true, true));
+        assertFalse(SystemSetupHelper.shouldAutoHeal(true, false, true));
+        assertFalse(SystemSetupHelper.shouldAutoHeal(true, true, false));
+    }
 }
