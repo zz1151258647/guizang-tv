@@ -56,6 +56,10 @@ final class AppLibraryPolicy {
         return id != null && !id.isEmpty() && !id.startsWith("hdmi:") && !id.equals(selfPackage);
     }
 
+    static boolean isCallbackValid(boolean active, int currentGeneration, int scheduledGeneration) {
+        return active && currentGeneration == scheduledGeneration;
+    }
+
     static List<String> mergeOrder(
             List<String> savedOrder,
             List<String> installedIds,

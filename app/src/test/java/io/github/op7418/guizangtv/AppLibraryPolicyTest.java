@@ -79,4 +79,10 @@ public class AppLibraryPolicyTest {
         assertFalse(AppLibraryPolicy.canUninstall("hdmi:2", "io.github.op7418.guizangtv"));
         assertTrue(AppLibraryPolicy.canUninstall("com.gitv.dvb.live", "io.github.op7418.guizangtv"));
     }
+
+    @Test public void callbackGenerationRejectsStaleOrInactiveCallbacks() {
+        assertTrue(AppLibraryPolicy.isCallbackValid(true, 3, 3));
+        assertFalse(AppLibraryPolicy.isCallbackValid(true, 4, 3));
+        assertFalse(AppLibraryPolicy.isCallbackValid(false, 3, 3));
+    }
 }

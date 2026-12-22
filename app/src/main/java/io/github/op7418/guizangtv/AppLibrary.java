@@ -18,6 +18,8 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -56,9 +58,12 @@ final class AppLibrary {
     private LinearLayout actionOverlay;
 
     private int backdropRequest;
+    private int renderGeneration;
+    private Runnable pendingEnsureVisible;
     private boolean showHidden;
     private String focusedId;
     private String okPendingId;
+    private int okPendingGeneration;
     private boolean okLongPressTriggered;
     private List<String> installedIds = new ArrayList<>();
     private List<String> fullOrder = new ArrayList<>();
@@ -67,7 +72,10 @@ final class AppLibrary {
     private final List<View> cards = new ArrayList<>();
 
     private final Runnable okLongPressRunnable = () -> {
-        if (!showing() || actionOverlay != null || okPendingId == null) return;
+        if (!AppLibraryPolicy.isCallbackValid(showing(), renderGeneration, okPendingGeneration)
+                || actionOverlay != null || okPendingId == null) {
+            return;
+        }
         okLongPressTriggered = true;
         String targetId = okPendingId;
         if (state.mode == AppLibraryPolicy.MODE_BROWSE) {
@@ -132,7 +140,8 @@ final class AppLibrary {
         };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setOnDismissListener(d -> {
-            cancelOkLongPress();
+            renderGeneration++;
+            cancelPendingCallbacks();
             state.mode = AppLibraryPolicy.MODE_BROWSE;
             state.grabbedId = null;
             showHidden = false;
@@ -212,6 +221,10 @@ final class AppLibrary {
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         stage.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        stage.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { }
+            @Override public void onViewDetachedFromWindow(View v) { cancelPendingCallbacks(); }
+        });
         dialog.setContentView(stage);
         loadBackdrop(a.wallpaperDrawable());
         a.updateRotation();
@@ -219,11 +232,24 @@ final class AppLibrary {
     }
 
     void close() {
-        cancelOkLongPress();
+        renderGeneration++;
+        cancelPendingCallbacks();
         backdropRequest++;
         if (dialog != null) {
             dialog.dismiss();
         }
+    }
+
+    private void cancelPendingCallbacks() {
+        cancelOkLongPress();
+        cancelEnsureVisible();
+    }
+
+    private void cancelEnsureVisible() {
+        if (scroll != null && pendingEnsureVisible != null) {
+            scroll.removeCallbacks(pendingEnsureVisible);
+        }
+        pendingEnsureVisible = null;
     }
 
     private void cancelOkLongPress() {
@@ -298,6 +324,14 @@ final class AppLibrary {
     }
 
     private void render() {
+        renderGeneration++;
+        cancelEnsureVisible();
+        if (!okLongPressTriggered) {
+            cancelOkLongPress();
+        }
+        for (View c : cards) {
+            c.animate().cancel();
+        }
         boolean includeHidden = state.mode != AppLibraryPolicy.MODE_BROWSE && showHidden;
         visibleIds = AppLibraryPolicy.mergeOrder(fullOrder, installedIds, hiddenIds, includeHidden);
         int hiddenCount = AppLibraryPolicy.countInstalledHidden(installedIds, hiddenIds);
@@ -474,6 +508,7 @@ final class AppLibrary {
                 if (action == KeyEvent.ACTION_DOWN) {
                     if (event.getRepeatCount() > 0) return true;
                     okPendingId = id;
+                    okPendingGeneration = renderGeneration;
                     okLongPressTriggered = false;
                     if (state.mode != AppLibraryPolicy.MODE_DRAG) {
                         mainHandler.removeCallbacks(okLongPressRunnable);
@@ -674,7 +709,14 @@ final class AppLibrary {
     }
 
     private void ensureVisible(View card) {
-        scroll.post(() -> {
+        cancelEnsureVisible();
+        if (scroll == null || card == null) return;
+        final int gen = renderGeneration;
+        pendingEnsureVisible = () -> {
+            pendingEnsureVisible = null;
+            if (!AppLibraryPolicy.isCallbackValid(showing(), renderGeneration, gen)) return;
+            if (scroll == null || !scroll.isAttachedToWindow() || !card.isAttachedToWindow()) return;
+            if (!isDescendantOf(scroll, card)) return;
             Rect rect = new Rect();
             card.getDrawingRect(rect);
             scroll.offsetDescendantRectToMyCoords(card, rect);
@@ -686,7 +728,18 @@ final class AppLibrary {
             } else if (rect.bottom + pad > top + height) {
                 scroll.smoothScrollTo(0, rect.bottom + pad - height);
             }
-        });
+        };
+        scroll.post(pendingEnsureVisible);
+    }
+
+    static boolean isDescendantOf(ViewGroup ancestor, View target) {
+        if (ancestor == null || target == null) return false;
+        ViewParent parent = target.getParent();
+        while (parent != null) {
+            if (parent == ancestor) return true;
+            parent = parent.getParent();
+        }
+        return false;
     }
 
     private Drawable loadIcon(String id) {
@@ -701,7 +754,8 @@ final class AppLibrary {
     private void loadBackdrop(Drawable source) {
         int request = ++backdropRequest;
         WallpaperMaterial.request(source, 42, image -> {
-            if (request == backdropRequest && showing() && image != null && backdrop != null) {
+            if (request == backdropRequest && showing() && image != null
+                    && backdrop != null && backdrop.isAttachedToWindow()) {
                 backdrop.setImageBitmap(image);
             }
         });
