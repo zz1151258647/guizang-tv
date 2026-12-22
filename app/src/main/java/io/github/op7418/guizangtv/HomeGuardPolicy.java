@@ -4,8 +4,13 @@ package io.github.op7418.guizangtv;
 final class HomeGuardPolicy {
     static final long REDIRECT_COOLDOWN_MS = 800L;
     static final long STOCK_HOME_GRACE_MS = 2000L;
+    static final int KEYCODE_HOME = 3;
 
     private HomeGuardPolicy() { }
+
+    static boolean shouldHandleHomeKey(boolean guardEnabled, int keyCode) {
+        return guardEnabled && keyCode == KEYCODE_HOME;
+    }
 
     static boolean isStockHomeWindow(CharSequence packageName, CharSequence className) {
         if (packageName == null || className == null) return false;

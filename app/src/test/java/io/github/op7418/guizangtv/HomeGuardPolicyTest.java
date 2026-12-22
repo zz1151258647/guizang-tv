@@ -42,4 +42,11 @@ public class HomeGuardPolicyTest {
         assertTrue(HomeGuardPolicy.shouldRedirect(
                 true, false, "com.mitv.tvhome", "com.mitv.tvhome.MainActivity", 1800L, 1000L, -1L));
     }
+
+    @Test public void handlesOnlyHomeKeyWhenGuardEnabled() {
+        assertTrue(HomeGuardPolicy.shouldHandleHomeKey(true, HomeGuardPolicy.KEYCODE_HOME));
+        assertFalse(HomeGuardPolicy.shouldHandleHomeKey(false, HomeGuardPolicy.KEYCODE_HOME));
+        assertFalse(HomeGuardPolicy.shouldHandleHomeKey(true, 4));
+        assertFalse(HomeGuardPolicy.shouldHandleHomeKey(true, 23));
+    }
 }

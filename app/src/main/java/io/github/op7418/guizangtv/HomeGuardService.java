@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import java.io.PrintWriter;
 
@@ -34,6 +35,25 @@ public final class HomeGuardService extends AccessibilityService {
                 lastStockHomeClick(this))) {
             return;
         }
+        launchHome(now);
+    }
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        if (event == null || !HomeGuardPolicy.shouldHandleHomeKey(isGuardEnabled(this), event.getKeyCode())) {
+            return false;
+        }
+        int action = event.getAction();
+        if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            clearStockHomeAllowance(this);
+            launchHome(SystemClock.elapsedRealtime());
+        } else if (action == KeyEvent.ACTION_UP) {
+            clearStockHomeAllowance(this);
+        }
+        return true;
+    }
+
+    private void launchHome(long now) {
         lastRedirectMs = now;
         Intent intent = new Intent(this, FrameHomeActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
