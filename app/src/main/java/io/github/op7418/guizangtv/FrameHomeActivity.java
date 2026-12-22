@@ -12,6 +12,7 @@ import java.util.*;
 
 /** Native TV home and one grouped Settings entry. */
 public final class FrameHomeActivity extends Activity implements HomeSurface.Actions {
+    static final String EXTRA_RETURN_TO_ROOT = "io.github.op7418.guizangtv.extra.RETURN_TO_ROOT";
     final Handler handler = new Handler(Looper.getMainLooper());
     HomeAppearance appearance;
     HomeItems items;
@@ -76,7 +77,10 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
     }
     @Override public void control(int index){
         if(index==0)showLibrary();
-        else if(index==1){if(!XiaomiControls.showInputs(this))message("暂时无法打开信号源");}
+        else if(index==1){
+            if(XiaomiControls.showInputs(this))HomeGuardService.markInputsPopupOpened(this);
+            else message("暂时无法打开信号源");
+        }
         else if(index==2)settings.show();
         else if(index==3&&HomeAssistant.enabled(this))assistant.show();
     }
@@ -120,8 +124,22 @@ public final class FrameHomeActivity extends Activity implements HomeSurface.Act
     private void showLibrary(){
         library.show();
     }
-    @Override protected void onResume(){super.onResume();resumed=true;HomeGuardService.clearStockHomeAllowance(this);assistant.active(true);BootStart.confirm(this);handler.removeCallbacks(tick);tick.run();updateRotation();}
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);}
+    @Override protected void onResume(){super.onResume();resumed=true;HomeGuardService.clearStockHomeAllowance(this);SystemSetupHelper.healIfNeeded(this);assistant.active(true);BootStart.confirm(this);handler.removeCallbacks(tick);tick.run();updateRotation();}
+    @Override protected void onNewIntent(Intent i){
+        super.onNewIntent(i);setIntent(i);
+        if(i!=null&&i.getBooleanExtra(EXTRA_RETURN_TO_ROOT,false)){
+            i.removeExtra(EXTRA_RETURN_TO_ROOT);
+            returnToRoot();
+        }
+    }
+    void returnToRoot(){
+        HomeGuardService.clearInputsPopup(this);
+        if(settings!=null&&settings.showing())settings.close();
+        if(library!=null&&library.showing())library.close();
+        if(assistant!=null&&assistant.showing())assistant.close();
+        if(surface!=null)surface.focusApp();
+        updateRotation();
+    }
     @Override protected void onPause(){resumed=false;assistant.active(false);weather.active(false);handler.removeCallbacks(tick);wallpapers.pause();if(library!=null)library.close();super.onPause();}
     @Override protected void onDestroy(){assistant.destroy();settings.close();if(library!=null)library.close();weather.destroy();wallpapers.destroy();handler.removeCallbacksAndMessages(null);super.onDestroy();}
     @Override public void onBackPressed(){

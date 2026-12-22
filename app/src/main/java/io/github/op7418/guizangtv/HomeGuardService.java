@@ -21,6 +21,7 @@ public final class HomeGuardService extends AccessibilityService {
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_ALLOW_STOCK_HOME = "allow_stock_home";
     private static final String KEY_LAST_STOCK_HOME_CLICK = "last_stock_home_click";
+    private static final String KEY_INPUTS_POPUP_AT = "inputs_popup_at";
     private static final long DEFAULT_LONG_PRESS_MS = 500L;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -61,6 +62,9 @@ public final class HomeGuardService extends AccessibilityService {
         if (HomeGuardPolicy.isTrackableActivityClass(event.getPackageName(), event.getClassName())) {
             lastPkg = event.getPackageName().toString();
             lastClass = event.getClassName().toString();
+            if (!"com.xiaomi.mitv.settings".equals(lastPkg)) {
+                clearInputsPopup(this);
+            }
         }
         long now = SystemClock.elapsedRealtime();
         if (!HomeGuardPolicy.shouldRedirect(
@@ -99,6 +103,12 @@ public final class HomeGuardService extends AccessibilityService {
                 mainHandler.removeCallbacks(homeLongPressRunnable);
                 int decision = homeKeyTracker.onUpOrCancel(guardEnabled, event.isCanceled());
                 if (decision == HomeGuardPolicy.ACTION_REDIRECT_HOME) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (HomeGuardPolicy.shouldDismissPopupOnHome(
+                            lastPkg, lastClass, now, lastInputsPopupTime(this))) {
+                        clearInputsPopup(this);
+                        performGlobalAction(GLOBAL_ACTION_BACK);
+                    }
                     clearStockHomeAllowance(this);
                     launchHome();
                     return true;
@@ -140,6 +150,7 @@ public final class HomeGuardService extends AccessibilityService {
 
     private void launchHome() {
         Intent intent = new Intent(this, FrameHomeActivity.class)
+                .putExtra(FrameHomeActivity.EXTRA_RETURN_TO_ROOT, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -183,6 +194,18 @@ public final class HomeGuardService extends AccessibilityService {
 
     static void clearStockHomeAllowance(Context context) {
         prefs(context).edit().putBoolean(KEY_ALLOW_STOCK_HOME, false).apply();
+    }
+
+    static void markInputsPopupOpened(Context context) {
+        prefs(context).edit().putLong(KEY_INPUTS_POPUP_AT, SystemClock.elapsedRealtime()).apply();
+    }
+
+    static void clearInputsPopup(Context context) {
+        prefs(context).edit().putLong(KEY_INPUTS_POPUP_AT, -1L).apply();
+    }
+
+    static long lastInputsPopupTime(Context context) {
+        return prefs(context).getLong(KEY_INPUTS_POPUP_AT, -1L);
     }
 
     static boolean isServiceEnabled(Context context) {

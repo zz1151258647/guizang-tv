@@ -18,6 +18,7 @@ public final class BootStart {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
     static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
+    static void setEnabled(Context c, boolean value) { prefs(c).edit().putBoolean("enabled", value).apply(); }
     private static int bootCount(Context c) {
         return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
     }

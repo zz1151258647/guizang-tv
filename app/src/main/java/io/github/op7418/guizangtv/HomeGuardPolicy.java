@@ -4,6 +4,7 @@ package io.github.op7418.guizangtv;
 final class HomeGuardPolicy {
     static final long REDIRECT_COOLDOWN_MS = 800L;
     static final long STOCK_HOME_GRACE_MS = 2000L;
+    static final long INPUTS_POPUP_WINDOW_MS = 15_000L;
     static final int KEYCODE_HOME = 3;
     static final int KEYCODE_BACK = 4;
 
@@ -94,6 +95,24 @@ final class HomeGuardPolicy {
             return allowStockHome && isStockHomeWindow(lastPkg, lastClass);
         }
         return false;
+    }
+
+    static boolean shouldDismissPopupOnHome(
+            String lastPkg,
+            String lastClass,
+            long nowMs,
+            long inputsPopupOpenedMs) {
+        if ("com.xiaomi.mitv.settings".equals(lastPkg)
+                && lastClass != null
+                && (lastClass.contains("MainActivity") || lastClass.contains("WifiActivity"))) {
+            return false;
+        }
+        if ("com.xiaomi.mitv.settings".equals(lastPkg)) {
+            return true;
+        }
+        return inputsPopupOpenedMs >= 0
+                && nowMs >= inputsPopupOpenedMs
+                && nowMs - inputsPopupOpenedMs < INPUTS_POPUP_WINDOW_MS;
     }
 
     static boolean isStockHomeWindow(CharSequence packageName, CharSequence className) {

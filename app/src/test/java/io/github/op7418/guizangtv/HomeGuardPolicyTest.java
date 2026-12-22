@@ -116,4 +116,17 @@ public class HomeGuardPolicyTest {
         assertEquals(HomeGuardPolicy.ACTION_CONSUME, tracker.onUpOrCancel(true, true));
         assertEquals(HomeGuardPolicy.ACTION_PASS_THROUGH, tracker.onLongPressTimeout(true));
     }
+
+    @Test public void dismissesInputsPopupOnHomeWithoutAffectingFullSettings() {
+        assertTrue(HomeGuardPolicy.shouldDismissPopupOnHome(
+                "io.github.op7418.guizangtv", "FrameHomeActivity", 5000L, 1000L));
+        assertFalse(HomeGuardPolicy.shouldDismissPopupOnHome(
+                "io.github.op7418.guizangtv", "FrameHomeActivity", 20_000L, 1000L));
+        assertFalse(HomeGuardPolicy.shouldDismissPopupOnHome(
+                "com.xiaomi.mitv.settings", "com.xiaomi.mitv.settings.entry.MainActivity", 5000L, 1000L));
+        assertFalse(HomeGuardPolicy.shouldDismissPopupOnHome(
+                "com.xiaomi.mitv.settings", "com.xiaomi.mitv.settings.wifi.MitvWifiActivity", 5000L, 1000L));
+        assertTrue(HomeGuardPolicy.shouldDismissPopupOnHome(
+                "com.xiaomi.mitv.settings", "com.xiaomi.mitv.settings.InputSourceActivity", 20_000L, -1L));
+    }
 }

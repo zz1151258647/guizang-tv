@@ -148,13 +148,22 @@ final class HomeSettings {
                 note("当前支持文字对话；语音输入取决于系统输入法。尚未接入日程、米家或电脑控制。");
                 note("关闭后隐藏入口并停止电视端连接，保留配对。已发送的回答可能继续在电脑完成；完全停用请在电脑停止连接服务。");break;
             case "tv":
+                entry("一键开启 / 恢复推荐配置",SystemSetupHelper.summaryStatus(a),()->{a.message(SystemSetupHelper.applyRecommendedSetup(a));render();});
                 entry("开机自动进入",BootStart.enabled(a)?"已开启":"已关闭",()->BootStart.show(a));
                 entry("主页键守护",(HomeGuardService.isGuardEnabled(a)?"已开启":"已关闭")+" · "+(HomeGuardService.isServiceEnabled(a)?"无障碍已启用":"无障碍未启用"),()->go("guard"));
                 entry("电视系统设置","网络、声音、画面等",a::systemSettings);entry("小米原桌面","打开原来的电视首页",a::stockHome);break;
             case "guard":
                 option("关闭主页键守护",!HomeGuardService.isGuardEnabled(a),()->{if(HomeGuardService.setGuardEnabled(a,false)){render();}else failed();});
                 option("开启主页键守护",HomeGuardService.isGuardEnabled(a),()->{if(HomeGuardService.setGuardEnabled(a,true)){render();}else failed();});
-                entry("无障碍服务状态",HomeGuardService.isServiceEnabled(a)?"系统无障碍已启用":"未启用 · 可通过 ADB 或系统无障碍设置开启",()->{
+                entry("无障碍服务状态",HomeGuardService.isServiceEnabled(a)?"系统无障碍已启用":(SystemSetupHelper.hasWriteSecureSettings(a)?"未启用 · 点击一键开启 / 修复":"未启用 · 点击打开系统无障碍设置"),()->{
+                    if(!HomeGuardService.isServiceEnabled(a)&&SystemSetupHelper.hasWriteSecureSettings(a)){
+                        if(SystemSetupHelper.enableAccessibilityGuard(a)){
+                            HomeGuardService.setGuardEnabled(a,true);
+                            a.message("已开启无障碍守护");
+                            render();
+                            return;
+                        }
+                    }
                     android.content.Intent intent=new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
                     if(intent.resolveActivity(a.getPackageManager())!=null){try{a.startActivity(intent);}catch(RuntimeException e){a.message("请通过系统无障碍设置或 ADB 启用服务");}}
                     else a.message("请通过系统无障碍设置或 ADB 启用服务");
