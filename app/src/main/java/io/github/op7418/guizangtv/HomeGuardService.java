@@ -1,6 +1,7 @@
 package io.github.op7418.guizangtv;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -31,6 +32,14 @@ public final class HomeGuardService extends AccessibilityService {
     private String lastPkg;
     private String lastClass;
     private int consumedBackKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+    private SharedPreferences prefs;
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener =
+            (sharedPreferences, key) -> {
+                if (KEY_ENABLED.equals(key) || KEY_ALLOW_STOCK_HOME.equals(key)) {
+                    syncKeyEventFiltering();
+                }
+            };
 
     private final Runnable homeLongPressRunnable = () -> {
         int action = homeKeyTracker.onLongPressTimeout(isGuardEnabled(this));
@@ -48,18 +57,55 @@ public final class HomeGuardService extends AccessibilityService {
         homeKeyTracker.active = false;
         homeKeyTracker.longPressTriggered = false;
         mainHandler.removeCallbacks(homeLongPressRunnable);
+        if (prefs == null) {
+            prefs = prefs(this);
+        }
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener);
+        syncKeyEventFiltering();
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        unregisterPrefsListener();
+        mainHandler.removeCallbacks(homeLongPressRunnable);
+        return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
+        unregisterPrefsListener();
         mainHandler.removeCallbacks(homeLongPressRunnable);
         super.onDestroy();
+    }
+
+    private void unregisterPrefsListener() {
+        if (prefs != null) {
+            prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
+        }
+    }
+
+    private void syncKeyEventFiltering() {
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+        boolean wantFilter = HomeGuardPolicy.shouldFilterKeyEvents(
+                isGuardEnabled(this),
+                isStockHomeAllowed(this),
+                lastPkg);
+        boolean hasFilter = (info.flags & AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS) != 0;
+        if (wantFilter == hasFilter) return;
+        if (wantFilter) {
+            info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        } else {
+            info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        }
+        setServiceInfo(info);
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        if (HomeGuardPolicy.isTrackableActivityClass(event.getPackageName(), event.getClassName())) {
+        if (HomeGuardPolicy.shouldTrackForegroundWindow(event.getPackageName(), event.getClassName())) {
             lastPkg = event.getPackageName().toString();
             lastClass = event.getClassName().toString();
             if (!"com.xiaomi.mitv.settings".equals(lastPkg)) {
@@ -67,7 +113,7 @@ public final class HomeGuardService extends AccessibilityService {
             }
         }
         long now = SystemClock.elapsedRealtime();
-        if (!HomeGuardPolicy.shouldRedirect(
+        if (HomeGuardPolicy.shouldRedirect(
                 isGuardEnabled(this),
                 isStockHomeAllowed(this),
                 event.getPackageName(),
@@ -75,16 +121,19 @@ public final class HomeGuardService extends AccessibilityService {
                 now,
                 lastWindowRedirectMs,
                 lastStockHomeClick(this))) {
-            return;
+            lastWindowRedirectMs = now;
+            launchHome();
         }
-        lastWindowRedirectMs = now;
-        launchHome();
+        syncKeyEventFiltering();
     }
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
         if (event == null) return false;
         int keyCode = event.getKeyCode();
+        if (keyCode != KeyEvent.KEYCODE_HOME && keyCode != KeyEvent.KEYCODE_BACK) {
+            return false;
+        }
         int action = event.getAction();
         boolean guardEnabled = isGuardEnabled(this);
 
