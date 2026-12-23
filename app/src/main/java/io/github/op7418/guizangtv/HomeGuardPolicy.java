@@ -59,6 +59,10 @@ final class HomeGuardPolicy {
         }
     }
 
+    static boolean isStockHomePackage(CharSequence packageName) {
+        return packageName != null && "com.mitv.tvhome".contentEquals(packageName);
+    }
+
     static boolean isTrackableActivityClass(CharSequence packageName, CharSequence className) {
         if (packageName == null || className == null) return false;
         String pkg = packageName.toString();
@@ -69,6 +73,43 @@ final class HomeGuardPolicy {
             return false;
         }
         return cls.contains("Activity");
+    }
+
+    static boolean isTransientWindow(CharSequence packageName, CharSequence className) {
+        if (!isTrackableActivityClass(packageName, className)) return true;
+        String pkg = packageName.toString();
+        String cls = className.toString();
+        if ("com.android.systemui".equals(pkg)
+                || "com.xiaomi.mitv.systemui".equals(pkg)
+                || pkg.endsWith(".systemui")) {
+            return true;
+        }
+        return pkg.contains("inputmethod")
+                || cls.contains("InputMethod")
+                || cls.contains("SoftInput");
+    }
+
+    static boolean shouldTrackForegroundWindow(CharSequence packageName, CharSequence className) {
+        return !isTransientWindow(packageName, className);
+    }
+
+    static String resolveForegroundPackage(
+            String currentForegroundPkg,
+            CharSequence eventPackageName,
+            CharSequence eventClassName) {
+        if (shouldTrackForegroundWindow(eventPackageName, eventClassName)) {
+            return eventPackageName.toString();
+        }
+        return currentForegroundPkg;
+    }
+
+    static boolean shouldFilterKeyEvents(
+            boolean guardEnabled,
+            boolean allowStockHome,
+            CharSequence foregroundPkg) {
+        if (!guardEnabled) return false;
+        if (allowStockHome && isStockHomePackage(foregroundPkg)) return false;
+        return true;
     }
 
     static boolean shouldHandleHomeKey(boolean guardEnabled, int keyCode) {
@@ -116,8 +157,7 @@ final class HomeGuardPolicy {
     }
 
     static boolean isStockHomeWindow(CharSequence packageName, CharSequence className) {
-        if (packageName == null || className == null) return false;
-        if (!"com.mitv.tvhome".contentEquals(packageName)) return false;
+        if (!isStockHomePackage(packageName) || className == null) return false;
         String cls = className.toString();
         return cls.contains("MainActivityUserMode") || cls.contains("MainActivity");
     }
